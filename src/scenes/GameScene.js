@@ -1,6 +1,6 @@
 // GameScene — space mining combat:
-// ship aims at mouse, shoots asteroids, earns credits, levels up through
-// ever-bigger space rocks. B opens the supply station (shop).
+// ship aims at mouse, shoots asteroids and pirates, earns credits, levels up.
+// B = shop, T = skill tree, O = options, ESC = pause.
 
 class GameScene extends Phaser.Scene {
   constructor() {
@@ -10,10 +10,11 @@ class GameScene extends Phaser.Scene {
   init(data) {
     if (data.fresh || !this.registry.get('run')) {
       this.registry.set('run', newRun());
+      this.registry.set('shopOffers', null);
     } else {
       // relaunch after a wreck: hull repaired, weapons & level kept
       const run = this.registry.get('run');
-      if (run.hp <= 0) run.hp = shipStats(run.shipTier).maxHp;
+      if (run.hp <= 0) run.hp = shipStats(run).maxHp;
     }
   }
 
@@ -28,16 +29,31 @@ class GameScene extends Phaser.Scene {
 
     // ship
     this.ship = this.physics.add.sprite(
-      this.scale.width / 2, this.scale.height / 2, 'ship' + this.run.shipTier
+      this.scale.width / 2, this.scale.height / 2,
+      'ship_' + this.run.shipType + this.run.shipTier
     );
     this.ship.setCollideWorldBounds(true).setDepth(5);
+
+    // thruster exhaust
+    this.thruster = this.add.particles(0, 0, 'pixel', {
+      speed: { min: 20, max: 70 },
+      lifespan: 280,
+      scale: { start: 1.6, end: 0 },
+      tint: [0xff8830, 0xe3242b],
+      emitting: false
+    }).setDepth(4);
 
     // groups
     this.bullets = this.physics.add.group();
     this.asteroids = this.physics.add.group();
+    this.enemies = this.physics.add.group();
+    this.enemyBullets = this.physics.add.group();
 
     this.physics.add.overlap(this.bullets, this.asteroids, (b, a) => this.hitAsteroid(b, a));
-    this.physics.add.overlap(this.ship, this.asteroids, (s, a) => this.hitShip(a));
+    this.physics.add.overlap(this.bullets, this.enemies, (b, e) => this.hitEnemy(b, e));
+    this.physics.add.overlap(this.ship, this.asteroids, (s, a) => this.crash(a, 'asteroid'));
+    this.physics.add.overlap(this.ship, this.enemies, (s, e) => this.crash(e, 'enemy'));
+    this.physics.add.overlap(this.ship, this.enemyBullets, (s, b) => this.crash(b, 'bullet'));
 
     for (let i = 0; i < 4; i++) this.spawnAsteroid();
     this.time.addEvent({
@@ -49,21 +65,34 @@ class GameScene extends Phaser.Scene {
       }
     });
 
+    // pirates appear from level 2, more of them as you climb
+    this.time.addEvent({
+      delay: 4200, loop: true,
+      callback: () => {
+        const cap = Math.min(1 + Math.floor(this.run.level / 2), 4);
+        if (!this.gameOver && this.run.level >= 2 && this.enemies.countActive(true) < cap) {
+          this.spawnEnemy();
+        }
+      }
+    });
+
     // input
     this.cursors = this.input.keyboard.createCursorKeys();
     this.wasd = this.input.keyboard.addKeys('W,A,S,D');
     this.input.keyboard.on('keydown-ONE', () => this.selectSlot(0));
     this.input.keyboard.on('keydown-TWO', () => this.selectSlot(1));
     this.input.keyboard.on('keydown-THREE', () => this.selectSlot(2));
-    this.input.keyboard.on('keydown-B', () => this.openShop());
+    this.input.keyboard.on('keydown-B', () => this.openOverlay('Shop'));
+    this.input.keyboard.on('keydown-T', () => this.openOverlay('Skills'));
+    this.input.keyboard.on('keydown-O', () => this.openOverlay('Settings'));
     this.input.keyboard.on('keydown-ESC', () => this.togglePause());
 
     this.buildHud();
 
-    // back from shop: hull may have been upgraded
+    // back from an overlay: hull may have been upgraded or swapped
     this.events.on('resume', () => {
       this.run = this.registry.get('run');
-      this.ship.setTexture('ship' + this.run.shipTier);
+      this.ship.setTexture('ship_' + this.run.shipType + this.run.shipTier);
       this.updateHud();
     });
   }
@@ -126,7 +155,7 @@ class GameScene extends Phaser.Scene {
       }).setOrigin(0.5).setDepth(21));
     }
 
-    this.add.text(16, h - 70, '[B] SHOP', {
+    this.add.text(16, h - 70, '[B] SHOP  [T] SKILLS  [O] OPTIONS', {
       fontFamily: 'monospace', fontSize: '13px', color: '#555555'
     }).setDepth(20);
 
@@ -140,13 +169,12 @@ class GameScene extends Phaser.Scene {
   updateHud() {
     const w = this.scale.width;
     this.run = this.registry.get('run');
-    const ms = shipStats(this.run.shipTier);
+    const ms = shipStats(this.run);
 
     this.creditsText.setText('CR ' + this.run.credits);
     this.levelText.setText('LV ' + this.run.level + ' · ' + levelName(this.run.level));
     this.progFill.width = 160 * Math.min(1, this.run.broken / asteroidsNeeded(this.run.level));
 
-    // hearts: full red = hp, dark = missing (max grows with ship tier)
     if (this.hearts.length !== ms.maxHp) {
       this.hearts.forEach(hh => hh.destroy());
       this.hearts = [];
@@ -183,10 +211,10 @@ class GameScene extends Phaser.Scene {
     this.updateHud();
   }
 
-  openShop() {
+  openOverlay(key) {
     if (this.gameOver || this.paused) return;
     Sfx.blip();
-    this.scene.launch('Shop');
+    this.scene.launch(key, { from: 'Game' });
     this.scene.pause();
   }
 
@@ -209,14 +237,7 @@ class GameScene extends Phaser.Scene {
     const w = this.scale.width, h = this.scale.height;
     const lv = this.run.level;
 
-    // spawn at a random edge
-    const side = Phaser.Math.Between(0, 3);
-    let x, y;
-    if (side === 0) { x = -40; y = Phaser.Math.Between(0, h); }
-    else if (side === 1) { x = w + 40; y = Phaser.Math.Between(0, h); }
-    else if (side === 2) { x = Phaser.Math.Between(0, w); y = -40; }
-    else { x = Phaser.Math.Between(0, w); y = h + 40; }
-
+    const [x, y] = this.edgePoint(40);
     const sizeRand = Phaser.Math.FloatBetween(0.75, 1.3);
     const scale = (0.55 + lv * 0.18) * sizeRand;
 
@@ -225,12 +246,20 @@ class GameScene extends Phaser.Scene {
     a.reward = a.hp * 4;
     a.setAngularVelocity(Phaser.Math.Between(-50, 50));
 
-    // drift toward a random interior point
     const tx = Phaser.Math.Between(w * 0.2, w * 0.8);
     const ty = Phaser.Math.Between(h * 0.2, h * 0.8);
     const ang = Phaser.Math.Angle.Between(x, y, tx, ty);
     const speed = Phaser.Math.Between(40, 80) + lv * 6;
     this.physics.velocityFromRotation(ang, speed, a.body.velocity);
+  }
+
+  edgePoint(pad) {
+    const w = this.scale.width, h = this.scale.height;
+    const side = Phaser.Math.Between(0, 3);
+    if (side === 0) return [-pad, Phaser.Math.Between(0, h)];
+    if (side === 1) return [w + pad, Phaser.Math.Between(0, h)];
+    if (side === 2) return [Phaser.Math.Between(0, w), -pad];
+    return [Phaser.Math.Between(0, w), h + pad];
   }
 
   hitAsteroid(bullet, a) {
@@ -241,10 +270,12 @@ class GameScene extends Phaser.Scene {
     this.time.delayedCall(50, () => { if (a.active) a.clearTint(); });
 
     if (a.hp <= 0) {
-      const reward = a.reward;
+      const reward = Math.round(a.reward * creditMult(this.run));
       this.run.credits += reward;
       this.run.broken++;
+      this.run.totalBroken++;
 
+      this.cameras.main.shake(60, 0.002);
       this.explode(a.x, a.y, Math.round(10 + a.scale * 10), [0x9a9a9a, 0xf2f2f2]);
       this.popup(a.x, a.y, '+' + reward, '#f5c542');
       a.destroy();
@@ -255,10 +286,76 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // ---------- enemies ----------
+
+  spawnEnemy() {
+    const [x, y] = this.edgePoint(40);
+    const lv = this.run.level;
+    const e = this.enemies.create(x, y, 'enemy').setDepth(4);
+    e.hp = 2 + lv;
+    e.nextShot = this.time.now + Phaser.Math.Between(1200, 2200);
+  }
+
+  hitEnemy(bullet, e) {
+    if (!bullet.active || !e.active) return;
+    bullet.destroy();
+    e.hp -= bullet.dmg;
+    e.setTintFill(0xffffff);
+    this.time.delayedCall(50, () => { if (e.active) e.clearTint(); });
+
+    if (e.hp <= 0) {
+      const reward = Math.round((10 + this.run.level * 6) * creditMult(this.run));
+      this.run.credits += reward;
+      this.cameras.main.shake(80, 0.003);
+      this.explode(e.x, e.y, 16, [0xe3242b, 0x9a9a9a]);
+      this.popup(e.x, e.y, '+' + reward, '#f5c542');
+      e.destroy();
+      Sfx.explode();
+      this.updateHud();
+    }
+  }
+
+  // ---------- ship damage ----------
+
+  crash(obj, kind) {
+    if (this.gameOver || !obj.active) return;
+    if (kind !== 'bullet') {
+      // solid objects explode on impact even during invulnerability
+      this.explode(obj.x, obj.y, 8, [0x9a9a9a]);
+      obj.destroy();
+    }
+    if (this.time.now < this.invulnUntil) return;
+    if (kind === 'bullet') obj.destroy();
+
+    this.run.hp--;
+    this.invulnUntil = this.time.now + 1400;
+    this.cameras.main.shake(150, 0.006);
+    Sfx.hit();
+    this.tweens.add({ targets: this.ship, alpha: 0.2, duration: 120, yoyo: true, repeat: 5 });
+    this.updateHud();
+
+    if (this.run.hp <= 0) {
+      this.gameOver = true;
+      this.explode(this.ship.x, this.ship.y, 40, [0xe3242b, 0xf2f2f2, 0xff8830]);
+      this.ship.setVisible(false);
+      this.ship.body.stop();
+
+      // wreck penalty: 30% of credits as salvage fee — everything else is kept
+      const penalty = Math.round(this.run.credits * 0.3);
+      this.run.credits -= penalty;
+
+      this.time.delayedCall(1000, () =>
+        this.scene.start('End', {
+          penalty, credits: this.run.credits, level: this.run.level
+        })
+      );
+    }
+  }
+
   levelUp() {
     this.run.level++;
     this.run.broken = 0;
-    this.run.hp = Math.min(shipStats(this.run.shipTier).maxHp, this.run.hp + 1);
+    this.run.hp = Math.min(shipStats(this.run).maxHp, this.run.hp + 1);
     Sfx.levelup();
 
     const banner = this.add.text(this.scale.width / 2, this.scale.height / 2 - 60,
@@ -272,45 +369,12 @@ class GameScene extends Phaser.Scene {
     });
   }
 
-  // ---------- ship ----------
-
-  hitShip(a) {
-    if (this.gameOver || !a.active) return;
-    if (this.time.now < this.invulnUntil) return;
-
-    this.explode(a.x, a.y, 8, [0x9a9a9a]);
-    a.destroy();
-
-    this.run.hp--;
-    this.invulnUntil = this.time.now + 1400;
-    Sfx.hit();
-    this.tweens.add({ targets: this.ship, alpha: 0.2, duration: 120, yoyo: true, repeat: 5 });
-    this.updateHud();
-
-    if (this.run.hp <= 0) {
-      this.gameOver = true;
-      this.explode(this.ship.x, this.ship.y, 40, [0xe3242b, 0xf2f2f2, 0xff8830]);
-      this.ship.setVisible(false);
-      this.ship.body.stop();
-
-      // wreck penalty: 30% of credits as salvage fee — weapons, ship & level are kept
-      const penalty = Math.round(this.run.credits * 0.3);
-      this.run.credits -= penalty;
-
-      this.time.delayedCall(1000, () =>
-        this.scene.start('End', {
-          penalty, credits: this.run.credits, level: this.run.level
-        })
-      );
-    }
-  }
-
   tryFire(time) {
     const st = weaponStats(this.run.weapons[this.run.active]);
     if (time < this.lastShot) return;
     this.lastShot = time + st.fireRate;
 
-    const dmgMult = shipStats(this.run.shipTier).dmgMult;
+    const dmgMult = shipStats(this.run).dmgMult;
 
     for (let i = 0; i < st.count; i++) {
       const off = (i - (st.count - 1) / 2) * st.spread + Phaser.Math.FloatBetween(-0.02, 0.02);
@@ -357,13 +421,22 @@ class GameScene extends Phaser.Scene {
     if (this.paused || this.gameOver) return;
 
     // movement
-    const speed = shipStats(this.run.shipTier).speed;
+    const speed = shipStats(this.run).speed;
     const left = this.cursors.left.isDown || this.wasd.A.isDown;
     const right = this.cursors.right.isDown || this.wasd.D.isDown;
     const up = this.cursors.up.isDown || this.wasd.W.isDown;
     const down = this.cursors.down.isDown || this.wasd.S.isDown;
+    const moving = left || right || up || down;
     this.ship.setVelocity((right - left) * speed, (down - up) * speed);
-    this.ship.body.velocity.normalize().scale(speed * ((left || right || up || down) ? 1 : 0));
+    this.ship.body.velocity.normalize().scale(speed * (moving ? 1 : 0));
+
+    // thruster exhaust from the tail
+    if (moving) {
+      this.thruster.emitParticleAt(
+        this.ship.x - Math.cos(this.ship.rotation) * 18,
+        this.ship.y - Math.sin(this.ship.rotation) * 18
+      );
+    }
 
     // aim at mouse — recompute world point every frame so scaling/letterboxing
     // never desyncs the crosshair from the ship's actual aim
@@ -373,6 +446,24 @@ class GameScene extends Phaser.Scene {
 
     // fire
     if (p.isDown) this.tryFire(time);
+
+    // enemy AI: chase the player, take potshots
+    this.enemies.getChildren().forEach(e => {
+      if (!e.active) return;
+      const ang = Phaser.Math.Angle.Between(e.x, e.y, this.ship.x, this.ship.y);
+      e.rotation = ang;
+      const spd = Math.min(70 + this.run.level * 6, 160);
+      this.physics.velocityFromRotation(ang, spd, e.body.velocity);
+      if (time > e.nextShot) {
+        e.nextShot = time + Phaser.Math.Between(1400, 2400);
+        const b = this.enemyBullets.create(
+          e.x + Math.cos(ang) * 22, e.y + Math.sin(ang) * 22, 'b_pistol'
+        );
+        b.setTint(0xe3242b).setRotation(ang).setDepth(4);
+        this.physics.velocityFromRotation(ang, 320, b.body.velocity);
+        this.time.delayedCall(2200, () => { if (b.active) b.destroy(); });
+      }
+    });
 
     // asteroids wrap around the screen
     this.asteroids.getChildren().forEach(a => this.physics.world.wrap(a, 50));

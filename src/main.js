@@ -29,7 +29,7 @@ const config = {
       debug: false
     }
   },
-  scene: [BootScene, MenuScene, GameScene, ShopScene, EndScene]
+  scene: [BootScene, MenuScene, GameScene, ShopScene, SkillScene, SettingsScene, EndScene]
 };
 
 const game = new Phaser.Game(config);

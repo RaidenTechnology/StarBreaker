@@ -22,33 +22,77 @@ class BootScene extends Phaser.Scene {
     this.scene.start('Menu');
   }
 
+  // Hulls point RIGHT so sprite.rotation == aim angle. 40x26 canvas.
+  drawHull(g, typeKey, tier) {
+    const c = RARITIES[tier].color;
+
+    if (tier >= 2) {                                       // tail fins
+      g.fillStyle(0xb0b0b0);
+      g.fillTriangle(3, 5, 13, 5, 3, 0);
+      g.fillTriangle(3, 21, 13, 21, 3, 26);
+    }
+    if (tier >= 4) {                                       // swept wings in tier color
+      g.fillStyle(c);
+      g.fillTriangle(8, 2, 20, 8, 8, 8);
+      g.fillTriangle(8, 24, 20, 18, 8, 18);
+    }
+
+    if (typeKey === 'gorilla') {
+      // heavy: broad slab body with a blunt nose
+      g.fillStyle(0xd8d8d8).fillRect(2, 5, 26, 16);
+      g.fillStyle(0xd8d8d8).fillTriangle(28, 5, 38, 13, 28, 21);
+      g.fillStyle(0x8a8a8a).fillRect(2, 9, 12, 8);
+      if (tier >= 1) g.fillStyle(c).fillRect(5, 11, 9, 4);
+      g.fillStyle(c).fillTriangle(18, 9, 29, 13, 18, 17);
+      g.fillStyle(0xff8830).fillRect(0, 8, 3, 4);
+      g.fillStyle(0xff8830).fillRect(0, 14, 3, 4);
+      if (tier === RARITIES.length - 1) {
+        g.lineStyle(2, c, 0.9).strokeRect(2, 5, 26, 16);
+      }
+    } else if (typeKey === 'cheetah') {
+      // fast: long slim dart
+      g.fillStyle(0xd8d8d8).fillTriangle(0, 9, 40, 13, 0, 17);
+      g.fillStyle(0x8a8a8a).fillTriangle(0, 11, 16, 13, 0, 15);
+      if (tier >= 1) g.fillStyle(c).fillRect(4, 12, 10, 2);
+      g.fillStyle(c).fillTriangle(16, 11, 28, 13, 16, 15);
+      g.fillStyle(0xff8830).fillRect(0, 11, 3, 4);
+      if (tier === RARITIES.length - 1) {
+        g.lineStyle(2, c, 0.9).strokeTriangle(0, 9, 40, 13, 0, 17);
+      }
+    } else {
+      // falcon: classic arrowhead
+      g.fillStyle(0xd8d8d8).fillTriangle(2, 3, 38, 13, 2, 23);
+      g.fillStyle(0x8a8a8a).fillTriangle(2, 7, 18, 13, 2, 19);
+      if (tier >= 1) g.fillStyle(c).fillRect(5, 11, 9, 4);
+      g.fillStyle(c).fillTriangle(14, 9, 27, 13, 14, 17);
+      g.fillStyle(0xff8830).fillRect(0, 10, 4, 6);
+      if (tier === RARITIES.length - 1) {
+        g.lineStyle(2, c, 0.9).strokeTriangle(2, 3, 38, 13, 2, 23);
+      }
+    }
+  }
+
   makeTextures() {
     const g = this.add.graphics();
 
-    // ---- ships: one hull per rarity tier, points RIGHT (rotation == aim angle). 40x26
-    for (let i = 0; i < RARITIES.length; i++) {
-      const c = RARITIES[i].color;
-      if (i >= 2) {                                        // tail fins
-        g.fillStyle(0xb0b0b0);
-        g.fillTriangle(3, 5, 13, 5, 3, 0);
-        g.fillTriangle(3, 21, 13, 21, 3, 26);
+    // ---- ships: every type × every rarity tier
+    Object.keys(SHIP_TYPES).forEach(typeKey => {
+      for (let tier = 0; tier < RARITIES.length; tier++) {
+        this.drawHull(g, typeKey, tier);
+        g.generateTexture('ship_' + typeKey + tier, 40, 26);
+        g.clear();
       }
-      if (i >= 4) {                                        // swept wings in tier color
-        g.fillStyle(c);
-        g.fillTriangle(8, 2, 20, 8, 8, 8);
-        g.fillTriangle(8, 24, 20, 18, 8, 18);
-      }
-      g.fillStyle(0xd8d8d8).fillTriangle(2, 3, 38, 13, 2, 23);   // hull
-      g.fillStyle(0x8a8a8a).fillTriangle(2, 7, 18, 13, 2, 19);   // inner shade
-      if (i >= 1) g.fillStyle(c).fillRect(5, 11, 9, 4);          // hull stripe
-      g.fillStyle(c).fillTriangle(14, 9, 27, 13, 14, 17);        // cockpit in tier color
-      g.fillStyle(0xff8830).fillRect(0, 10, 4, 6);               // engine glow
-      if (i === RARITIES.length - 1) {                           // unique: hull outline glow
-        g.lineStyle(2, c, 0.9).strokeTriangle(2, 3, 38, 13, 2, 23);
-      }
-      g.generateTexture('ship' + i, 40, 26);
-      g.clear();
-    }
+    });
+
+    // ---- enemy: hostile angular hull, points right
+    g.fillStyle(0x5a2222).fillTriangle(2, 3, 34, 13, 2, 23);
+    g.fillStyle(0x3a1515).fillTriangle(2, 7, 16, 13, 2, 19);
+    g.fillStyle(0xe3242b).fillTriangle(12, 9, 24, 13, 12, 17);
+    g.fillStyle(0xe3242b);
+    g.fillTriangle(4, 4, 12, 4, 4, 0);
+    g.fillTriangle(4, 22, 12, 22, 4, 26);
+    g.generateTexture('enemy', 36, 26);
+    g.clear();
 
     // ---- bullets: one look per weapon type (white → tinted by rarity at fire time)
     g.fillStyle(0xffffff).fillRect(0, 0, 10, 4);           // pistol: classic bolt
