@@ -1,7 +1,11 @@
-# GMTK Game Jam 2026 — Raiden Technology
+# Star Breaker — Raiden Technology
 
-Generic pre-jam skeleton (allowed by jam rules: "pre-existing generic code").
-Game-specific mechanics start after the theme reveal — **July 22, 2026, 20:00**.
+Space mining roguelite: break asteroids, earn credits, buy and upgrade
+rarity-tiered weapons and ships, climb the ladder from meteoroid to star.
+
+Also the practice/warm-up project for **GMTK Game Jam 2026** — the generic
+skeleton lives at commit `6864c47` and the jam game will start fresh from it
+after the theme reveal (**July 22, 2026, 20:00**).
 
 ## Structure
 
@@ -28,7 +32,7 @@ python -m http.server 8765
 powershell -File build.ps1
 ```
 
-Produces `dist/raiden-gmtk2026.zip` — upload to itch.io, mark **"This file will
+Produces `dist/star-breaker.zip` — upload to itch.io, mark **"This file will
 be played in the browser"**, viewport 960×540.
 
 ## Jam constraints checklist

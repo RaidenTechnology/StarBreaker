@@ -15,7 +15,7 @@ class MenuScene extends Phaser.Scene {
       ).setAlpha(Phaser.Math.FloatBetween(0.1, 0.7));
     }
 
-    this.add.text(cx, cy - 90, 'VOID MINER', {
+    this.add.text(cx, cy - 90, 'STAR BREAKER', {
       fontFamily: 'monospace', fontSize: '56px', color: '#f2f2f2', fontStyle: 'bold'
     }).setOrigin(0.5);
 
