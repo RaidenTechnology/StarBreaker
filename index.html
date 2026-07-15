@@ -12,12 +12,11 @@
       height: 100%;
       overflow: hidden;
     }
+    /* no flex centering — Phaser's autoCenter positions the canvas itself,
+       double-centering skews pointer coordinates in embedded panes */
     #game {
       width: 100%;
       height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
     }
     canvas {
       image-rendering: pixelated;

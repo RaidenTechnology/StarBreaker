@@ -18,21 +18,87 @@ class BootScene extends Phaser.Scene {
 
   create() {
     this.makeTextures();
+    this.scale.refresh();   // embedded panes can misreport initial canvas bounds
     this.scene.start('Menu');
   }
 
   makeTextures() {
     const g = this.add.graphics();
 
-    // ship: points RIGHT so sprite.rotation == aim angle. 36x22
-    g.fillStyle(0xd8d8d8).fillTriangle(2, 1, 34, 11, 2, 21);      // hull
-    g.fillStyle(0x8a8a8a).fillTriangle(2, 5, 16, 11, 2, 17);      // inner shade
-    g.fillStyle(0xe3242b).fillTriangle(12, 7, 24, 11, 12, 15);    // red cockpit
-    g.fillStyle(0xff8830).fillRect(0, 8, 4, 6);                   // engine glow
-    g.generateTexture('ship', 36, 22);
+    // ---- ships: one hull per rarity tier, points RIGHT (rotation == aim angle). 40x26
+    for (let i = 0; i < RARITIES.length; i++) {
+      const c = RARITIES[i].color;
+      if (i >= 2) {                                        // tail fins
+        g.fillStyle(0xb0b0b0);
+        g.fillTriangle(3, 5, 13, 5, 3, 0);
+        g.fillTriangle(3, 21, 13, 21, 3, 26);
+      }
+      if (i >= 4) {                                        // swept wings in tier color
+        g.fillStyle(c);
+        g.fillTriangle(8, 2, 20, 8, 8, 8);
+        g.fillTriangle(8, 24, 20, 18, 8, 18);
+      }
+      g.fillStyle(0xd8d8d8).fillTriangle(2, 3, 38, 13, 2, 23);   // hull
+      g.fillStyle(0x8a8a8a).fillTriangle(2, 7, 18, 13, 2, 19);   // inner shade
+      if (i >= 1) g.fillStyle(c).fillRect(5, 11, 9, 4);          // hull stripe
+      g.fillStyle(c).fillTriangle(14, 9, 27, 13, 14, 17);        // cockpit in tier color
+      g.fillStyle(0xff8830).fillRect(0, 10, 4, 6);               // engine glow
+      if (i === RARITIES.length - 1) {                           // unique: hull outline glow
+        g.lineStyle(2, c, 0.9).strokeTriangle(2, 3, 38, 13, 2, 23);
+      }
+      g.generateTexture('ship' + i, 40, 26);
+      g.clear();
+    }
+
+    // ---- bullets: one look per weapon type (white → tinted by rarity at fire time)
+    g.fillStyle(0xffffff).fillRect(0, 0, 10, 4);           // pistol: classic bolt
+    g.generateTexture('b_pistol', 10, 4);
     g.clear();
 
-    // asteroid: irregular gray polygon, 48x48 (scaled per level)
+    g.fillStyle(0xffffff).fillRect(0, 0, 7, 3);            // smg: short round
+    g.generateTexture('b_smg', 7, 3);
+    g.clear();
+
+    g.fillStyle(0xffffff).fillCircle(3, 3, 3);             // shotgun: pellet
+    g.generateTexture('b_shotgun', 6, 6);
+    g.clear();
+
+    g.fillStyle(0xffffff, 0.5).fillRect(0, 0, 24, 5);      // railgun: long beam w/ hot core
+    g.fillStyle(0xffffff).fillRect(0, 1, 24, 3);
+    g.generateTexture('b_railgun', 24, 5);
+    g.clear();
+
+    // ---- weapon icons (white silhouettes → tinted by rarity). 36x24
+    g.fillStyle(0xffffff);
+    g.fillRect(6, 8, 24, 5);                               // pistol: barrel + grip
+    g.fillRect(8, 13, 6, 9);
+    g.generateTexture('icon_pistol', 36, 24);
+    g.clear();
+
+    g.fillStyle(0xffffff);
+    g.fillRect(4, 8, 28, 5);                               // smg: barrel + grip + mag + stock
+    g.fillRect(12, 13, 6, 8);
+    g.fillRect(21, 13, 5, 6);
+    g.fillRect(2, 5, 4, 8);
+    g.generateTexture('icon_smg', 36, 24);
+    g.clear();
+
+    g.fillStyle(0xffffff);
+    g.fillRect(2, 9, 26, 4);                               // shotgun: long barrel + pump + stock
+    g.fillRect(8, 13, 9, 4);
+    g.fillTriangle(28, 9, 36, 9, 36, 20);
+    g.generateTexture('icon_shotgun', 36, 24);
+    g.clear();
+
+    g.fillStyle(0xffffff);
+    g.fillRect(2, 10, 32, 5);                              // railgun: rail + coils
+    g.fillRect(8, 6, 3, 13);
+    g.fillRect(16, 6, 3, 13);
+    g.fillRect(24, 6, 3, 13);
+    g.generateTexture('icon_railgun', 36, 24);
+    g.clear();
+
+    // ---- asteroid: irregular gray polygon, 48x48 (scaled per level)
     const pts = [];
     const n = 10;
     for (let i = 0; i < n; i++) {
@@ -49,26 +115,21 @@ class BootScene extends Phaser.Scene {
     g.generateTexture('asteroid', 48, 48);
     g.clear();
 
-    // bullet: 10x4 white (tinted per weapon rarity at fire time)
-    g.fillStyle(0xffffff).fillRect(0, 0, 10, 4);
-    g.generateTexture('bullet', 10, 4);
-    g.clear();
-
-    // planet1: blue-gray sphere
+    // ---- planet1: blue-gray sphere
     g.fillStyle(0x35404f).fillCircle(64, 64, 56);
     g.fillStyle(0x46566a).fillCircle(48, 48, 30);
     g.fillStyle(0x2a3340).fillCircle(84, 84, 22);
     g.generateTexture('planet1', 128, 128);
     g.clear();
 
-    // planet2: ringed dusty sphere
+    // ---- planet2: ringed dusty sphere
     g.fillStyle(0x6a5a4a).fillCircle(64, 64, 34);
     g.fillStyle(0x7d6c58).fillCircle(54, 54, 18);
     g.lineStyle(5, 0x8a7a5a, 0.9).strokeEllipse(64, 64, 116, 30);
     g.generateTexture('planet2', 128, 128);
     g.clear();
 
-    // pixel: 2x2 white (stars + particles)
+    // ---- pixel: 2x2 white (stars + particles)
     g.fillStyle(0xffffff).fillRect(0, 0, 2, 2);
     g.generateTexture('pixel', 2, 2);
 

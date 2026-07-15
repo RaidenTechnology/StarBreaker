@@ -1,4 +1,4 @@
-// Game data: rarities, weapon types, level progression, run state.
+// Game data: rarities, weapon types, ship tiers, level progression, run state.
 
 // 7 rarity tiers — weight = drop chance in shop
 const RARITIES = [
@@ -12,10 +12,10 @@ const RARITIES = [
 ];
 
 const WEAPON_TYPES = {
-  pistol:  { name: 'PISTOL',  letter: 'P', price: 40,  damage: 2, fireRate: 320, bulletSpeed: 560, count: 1, spread: 0 },
-  smg:     { name: 'SMG',     letter: 'S', price: 90,  damage: 1, fireRate: 110, bulletSpeed: 640, count: 1, spread: 0.07 },
-  shotgun: { name: 'SHOTGUN', letter: 'G', price: 110, damage: 1, fireRate: 650, bulletSpeed: 500, count: 5, spread: 0.42 },
-  railgun: { name: 'RAILGUN', letter: 'R', price: 150, damage: 6, fireRate: 820, bulletSpeed: 980, count: 1, spread: 0 }
+  pistol:  { name: 'PISTOL',  price: 40,  damage: 2, fireRate: 320, bulletSpeed: 560, count: 1, spread: 0,    bulletKey: 'b_pistol',  iconKey: 'icon_pistol' },
+  smg:     { name: 'SMG',     price: 90,  damage: 1, fireRate: 110, bulletSpeed: 640, count: 1, spread: 0.07, bulletKey: 'b_smg',     iconKey: 'icon_smg' },
+  shotgun: { name: 'SHOTGUN', price: 110, damage: 1, fireRate: 650, bulletSpeed: 500, count: 5, spread: 0.42, bulletKey: 'b_shotgun', iconKey: 'icon_shotgun' },
+  railgun: { name: 'RAILGUN', price: 150, damage: 6, fireRate: 820, bulletSpeed: 980, count: 1, spread: 0,    bulletKey: 'b_railgun', iconKey: 'icon_railgun' }
 };
 
 const MAX_WEAPON_SLOTS = 3;
@@ -35,6 +35,7 @@ function newRun() {
   return {
     credits: 0,
     hp: 5,
+    shipTier: 0,          // index into RARITIES — ship hull tier
     level: 1,
     broken: 0,
     weapons: [{ type: 'pistol', rarity: 0, level: 1 }],  // start: common pistol
@@ -42,19 +43,41 @@ function newRun() {
   };
 }
 
+// ---------- ships ----------
+
+function shipStats(tier) {
+  const r = RARITIES[tier];
+  return {
+    tier,
+    name: r.name,
+    color: r.color,
+    css: r.css,
+    maxHp: 5 + tier,
+    dmgMult: 1 + 0.15 * tier,
+    speed: 260 + 12 * tier
+  };
+}
+
+function shipUpgradePrice(tier) {
+  return Math.round(120 * Math.pow(2, tier));
+}
+
+// ---------- weapons ----------
+
 // Effective stats: rarity multiplies damage, upgrades add +20% dmg and slightly faster fire
 function weaponStats(w) {
   const t = WEAPON_TYPES[w.type];
   const r = RARITIES[w.rarity];
   return {
     name: t.name,
-    letter: t.letter,
     rarity: r,
     damage: t.damage * r.mult * (1 + 0.2 * (w.level - 1)),
     fireRate: t.fireRate * Math.max(0.55, 1 - 0.04 * (w.level - 1)),
     bulletSpeed: t.bulletSpeed,
     count: t.count,
-    spread: t.spread
+    spread: t.spread,
+    bulletKey: t.bulletKey,
+    iconKey: t.iconKey
   };
 }
 
@@ -64,6 +87,12 @@ function weaponPrice(typeKey, rIdx) {
 
 function upgradePrice(w) {
   return Math.round(30 * w.level * RARITIES[w.rarity].mult);
+}
+
+// sell for 70% of everything spent on it (base price + upgrade costs)
+function sellPrice(w) {
+  const upgradesSpent = 30 * RARITIES[w.rarity].mult * (w.level - 1) * w.level / 2;
+  return Math.round(0.7 * (weaponPrice(w.type, w.rarity) + upgradesSpent));
 }
 
 function rollRarity() {

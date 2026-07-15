@@ -10,6 +10,10 @@ class GameScene extends Phaser.Scene {
   init(data) {
     if (data.fresh || !this.registry.get('run')) {
       this.registry.set('run', newRun());
+    } else {
+      // relaunch after a wreck: hull repaired, weapons & level kept
+      const run = this.registry.get('run');
+      if (run.hp <= 0) run.hp = shipStats(run.shipTier).maxHp;
     }
   }
 
@@ -23,7 +27,9 @@ class GameScene extends Phaser.Scene {
     this.drawSpace();
 
     // ship
-    this.ship = this.physics.add.sprite(this.scale.width / 2, this.scale.height / 2, 'ship');
+    this.ship = this.physics.add.sprite(
+      this.scale.width / 2, this.scale.height / 2, 'ship' + this.run.shipTier
+    );
     this.ship.setCollideWorldBounds(true).setDepth(5);
 
     // groups
@@ -53,7 +59,13 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-ESC', () => this.togglePause());
 
     this.buildHud();
-    this.events.on('resume', () => this.updateHud());   // back from shop
+
+    // back from shop: hull may have been upgraded
+    this.events.on('resume', () => {
+      this.run = this.registry.get('run');
+      this.ship.setTexture('ship' + this.run.shipTier);
+      this.updateHud();
+    });
   }
 
   // ---------- background ----------
@@ -100,25 +112,18 @@ class GameScene extends Phaser.Scene {
       .setOrigin(0, 0.5).setDepth(20);
 
     this.hearts = [];
-    for (let i = 0; i < 5; i++) {
-      this.hearts.push(
-        this.add.rectangle(w - 20 - i * 22, 22, 14, 14, 0xe3242b).setDepth(20)
-      );
-    }
 
     // weapon slots bottom-left
     this.slotRects = [];
-    this.slotTexts = [];
+    this.slotIcons = [];
+    this.slotLvls = [];
     for (let i = 0; i < MAX_WEAPON_SLOTS; i++) {
       const x = 36 + i * 54, y = h - 34;
-      this.slotRects.push(
-        this.add.rectangle(x, y, 44, 44, 0x111111).setDepth(20)
-      );
-      this.slotTexts.push(
-        this.add.text(x, y, '', {
-          fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#555555'
-        }).setOrigin(0.5).setDepth(21)
-      );
+      this.slotRects.push(this.add.rectangle(x, y, 44, 44, 0x111111).setDepth(20));
+      this.slotIcons.push(this.add.image(x, y - 3, 'icon_pistol').setDepth(21).setVisible(false));
+      this.slotLvls.push(this.add.text(x + 13, y + 8, '', {
+        fontFamily: 'monospace', fontSize: '10px', color: '#aaaaaa'
+      }).setOrigin(0.5).setDepth(21));
     }
 
     this.add.text(16, h - 70, '[B] SHOP', {
@@ -133,11 +138,23 @@ class GameScene extends Phaser.Scene {
   }
 
   updateHud() {
+    const w = this.scale.width;
     this.run = this.registry.get('run');
+    const ms = shipStats(this.run.shipTier);
+
     this.creditsText.setText('CR ' + this.run.credits);
     this.levelText.setText('LV ' + this.run.level + ' · ' + levelName(this.run.level));
     this.progFill.width = 160 * Math.min(1, this.run.broken / asteroidsNeeded(this.run.level));
-    this.hearts.forEach((hh, i) => hh.setVisible(i < this.run.hp));
+
+    // hearts: full red = hp, dark = missing (max grows with ship tier)
+    if (this.hearts.length !== ms.maxHp) {
+      this.hearts.forEach(hh => hh.destroy());
+      this.hearts = [];
+      for (let i = 0; i < ms.maxHp; i++) {
+        this.hearts.push(this.add.rectangle(w - 20 - i * 22, 22, 14, 14, 0xe3242b).setDepth(20));
+      }
+    }
+    this.hearts.forEach((hh, i) => hh.setFillStyle(i < this.run.hp ? 0xe3242b : 0x3a1216));
 
     for (let i = 0; i < MAX_WEAPON_SLOTS; i++) {
       const wpn = this.run.weapons[i];
@@ -146,10 +163,13 @@ class GameScene extends Phaser.Scene {
         const isActive = i === this.run.active;
         this.slotRects[i].setStrokeStyle(isActive ? 3 : 1, r.color, isActive ? 1 : 0.6);
         this.slotRects[i].setFillStyle(isActive ? 0x1e1e1e : 0x111111);
-        this.slotTexts[i].setText(WEAPON_TYPES[wpn.type].letter).setColor(r.css);
+        this.slotIcons[i].setTexture(WEAPON_TYPES[wpn.type].iconKey)
+          .setTint(r.color).setScale(0.9).setVisible(true);
+        this.slotLvls[i].setText('L' + wpn.level);
       } else {
         this.slotRects[i].setStrokeStyle(1, 0x333333, 0.6).setFillStyle(0x0d0d0d);
-        this.slotTexts[i].setText('');
+        this.slotIcons[i].setVisible(false);
+        this.slotLvls[i].setText('');
       }
     }
   }
@@ -238,7 +258,7 @@ class GameScene extends Phaser.Scene {
   levelUp() {
     this.run.level++;
     this.run.broken = 0;
-    this.run.hp = Math.min(5, this.run.hp + 1);   // small reward: patch the hull
+    this.run.hp = Math.min(shipStats(this.run.shipTier).maxHp, this.run.hp + 1);
     Sfx.levelup();
 
     const banner = this.add.text(this.scale.width / 2, this.scale.height / 2 - 60,
@@ -272,8 +292,15 @@ class GameScene extends Phaser.Scene {
       this.explode(this.ship.x, this.ship.y, 40, [0xe3242b, 0xf2f2f2, 0xff8830]);
       this.ship.setVisible(false);
       this.ship.body.stop();
+
+      // wreck penalty: 30% of credits as salvage fee — weapons, ship & level are kept
+      const penalty = Math.round(this.run.credits * 0.3);
+      this.run.credits -= penalty;
+
       this.time.delayedCall(1000, () =>
-        this.scene.start('End', { credits: this.run.credits, level: this.run.level })
+        this.scene.start('End', {
+          penalty, credits: this.run.credits, level: this.run.level
+        })
       );
     }
   }
@@ -283,16 +310,18 @@ class GameScene extends Phaser.Scene {
     if (time < this.lastShot) return;
     this.lastShot = time + st.fireRate;
 
+    const dmgMult = shipStats(this.run.shipTier).dmgMult;
+
     for (let i = 0; i < st.count; i++) {
       const off = (i - (st.count - 1) / 2) * st.spread + Phaser.Math.FloatBetween(-0.02, 0.02);
       const ang = this.ship.rotation + off;
       const b = this.bullets.create(
-        this.ship.x + Math.cos(ang) * 22,
-        this.ship.y + Math.sin(ang) * 22,
-        'bullet'
+        this.ship.x + Math.cos(ang) * 24,
+        this.ship.y + Math.sin(ang) * 24,
+        st.bulletKey
       );
       b.setTint(st.rarity.color).setRotation(ang).setDepth(4);
-      b.dmg = st.damage;
+      b.dmg = st.damage * dmgMult;
       this.physics.velocityFromRotation(ang, st.bulletSpeed, b.body.velocity);
       this.time.delayedCall(1100, () => { if (b.active) b.destroy(); });
     }
@@ -328,7 +357,7 @@ class GameScene extends Phaser.Scene {
     if (this.paused || this.gameOver) return;
 
     // movement
-    const speed = 260;
+    const speed = shipStats(this.run.shipTier).speed;
     const left = this.cursors.left.isDown || this.wasd.A.isDown;
     const right = this.cursors.right.isDown || this.wasd.D.isDown;
     const up = this.cursors.up.isDown || this.wasd.W.isDown;
@@ -336,8 +365,10 @@ class GameScene extends Phaser.Scene {
     this.ship.setVelocity((right - left) * speed, (down - up) * speed);
     this.ship.body.velocity.normalize().scale(speed * ((left || right || up || down) ? 1 : 0));
 
-    // aim at mouse
+    // aim at mouse — recompute world point every frame so scaling/letterboxing
+    // never desyncs the crosshair from the ship's actual aim
     const p = this.input.activePointer;
+    p.updateWorldPoint(this.cameras.main);
     this.ship.rotation = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, p.worldX, p.worldY);
 
     // fire
