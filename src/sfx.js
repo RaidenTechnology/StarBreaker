@@ -36,5 +36,19 @@ const Sfx = {
     this.tone(523, 0.1);
     setTimeout(() => this.tone(659, 0.1), 100);
     setTimeout(() => this.tone(784, 0.2), 200);
+  },
+
+  shoot()   { this.tone(880, 0.05, 'square', 0.05, 440); },
+  explode() { this.tone(150, 0.25, 'sawtooth', 0.2, 40); },
+  denied()  { this.tone(110, 0.15, 'sawtooth', 0.15); },
+  buy()     {
+    this.tone(523, 0.08);
+    setTimeout(() => this.tone(784, 0.12), 80);
+  },
+  levelup() {
+    this.tone(392, 0.1);
+    setTimeout(() => this.tone(523, 0.1), 100);
+    setTimeout(() => this.tone(659, 0.1), 200);
+    setTimeout(() => this.tone(880, 0.25), 300);
   }
 };
