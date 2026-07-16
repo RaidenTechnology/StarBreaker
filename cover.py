@@ -113,7 +113,6 @@ if img.size != (W, H):
 # --- baslik (tam cozunurluk, oyunun menu stiliyle)
 d2 = ImageDraw.Draw(img)
 f_big = ImageFont.truetype('C:/Windows/Fonts/consolab.ttf', 58)
-f_sub = ImageFont.truetype('C:/Windows/Fonts/consolab.ttf', 20)
 
 def center_text(y, text, font, fill, outline=None):
     tw = d2.textlength(text, font=font)
@@ -124,8 +123,7 @@ def center_text(y, text, font, fill, outline=None):
                 d2.text((x + ox, y + oy), text, font=font, fill=outline)
     d2.text((x, y), text, font=font, fill=fill)
 
-center_text(376, 'STAR BREAKER', f_big, WHITE, outline=(10, 10, 14))
-center_text(444, 'a Raiden Technology game', f_sub, RED)
+center_text(400, 'STAR BREAKER', f_big, WHITE, outline=(10, 10, 14))
 
 out = r'C:\Users\imrai\Documents\RaidenTechnology\gmtk2026\dist\cover.png'
 img.save(out)
