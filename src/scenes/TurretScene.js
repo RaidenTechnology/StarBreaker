@@ -93,9 +93,11 @@ class TurretScene extends Phaser.Scene {
     this.dynObjs = [];
     const D = o => { this.dynObjs.push(o); return o; };
 
+    // row was authored for 960 wide — center it on wider (mobile) screens
+    const ox = Math.round((this.scale.width - 960) / 2);
     Object.keys(DEPLOYABLES).forEach((key, i) => {
       const spec = DEPLOYABLES[key];
-      const x = 190 + i * 290, y = 280;
+      const x = ox + 190 + i * 290, y = 280;
       const owned = this.run.ownedDeps.includes(key);
       const lv = depLevel(this.run, key);
       const css = '#' + spec.color.toString(16).padStart(6, '0');

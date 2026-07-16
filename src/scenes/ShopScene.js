@@ -10,6 +10,8 @@ class ShopScene extends Phaser.Scene {
   create() {
     this.run = this.registry.get('run');
     const w = this.scale.width, h = this.scale.height;
+    // layout was authored for 960 wide — center it on wider (mobile) screens
+    this.ox = Math.round((w - 960) / 2);
 
     this.add.rectangle(w / 2, h / 2, w, h, 0x000000, 0.88)
       .setInteractive();   // swallow clicks so the game below never fires
@@ -37,13 +39,13 @@ class ShopScene extends Phaser.Scene {
 
     // bounty beacon — summon an elite dreadnought (x3 reward, +1 chest rarity).
     // Price compounds +25% per purchase within a life (anti-farm).
-    const bountyBtn = this.add.rectangle(120, 62, 190, 28, 0x1a1024)
+    const bountyBtn = this.add.rectangle(this.ox + 120, 62, 190, 28, 0x1a1024)
       .setStrokeStyle(1, 0xa85cf0)
       .setInteractive({ useHandCursor: true });
-    this.bountyText = this.add.text(120, 62, 'BOUNTY  CR ' + fmtCr(bountyPrice(this.run)), {
+    this.bountyText = this.add.text(this.ox + 120, 62, 'BOUNTY  CR ' + fmtCr(bountyPrice(this.run)), {
       fontFamily: 'monospace', fontSize: '13px', color: '#a85cf0'
     }).setOrigin(0.5);
-    this.add.text(120, 82, 'summon elite boss · x3 reward', {
+    this.add.text(this.ox + 120, 82, 'summon elite boss · x3 reward', {
       fontFamily: 'monospace', fontSize: '9px', color: '#666666'
     }).setOrigin(0.5);
     bountyBtn.on('pointerdown', () => {
@@ -72,7 +74,7 @@ class ShopScene extends Phaser.Scene {
     this.offerObjs = [];
     this.drawOffers();
 
-    this.add.text(40, 282, 'YOUR WEAPONS — click to equip · SELL frees the slot (70% back)', {
+    this.add.text(this.ox + 40, 282, 'YOUR WEAPONS — click to equip · SELL frees the slot (70% back)', {
       fontFamily: 'monospace', fontSize: '12px', color: '#555555'
     }).setOrigin(0, 0.5);
 
@@ -90,7 +92,7 @@ class ShopScene extends Phaser.Scene {
     this.offerObjs.forEach(o => o.destroy());
     this.offerObjs = [];
     this.offers = this.registry.get('shopOffers');
-    this.offers.forEach((o, i) => this.makeOfferCard(o, 190 + i * 290, 172));
+    this.offers.forEach((o, i) => this.makeOfferCard(o, this.ox + 190 + i * 290, 172));
   }
 
   makeOfferCard(o, x, y) {
@@ -355,7 +357,7 @@ class ShopScene extends Phaser.Scene {
 
     // --- owned weapon cards (left block)
     for (let i = 0; i < MAX_WEAPON_SLOTS; i++) {
-      const x = 125 + i * 190, y = 372;
+      const x = this.ox + 125 + i * 190, y = 372;
       const wpn = this.run.weapons[i];
 
       if (!wpn) {
@@ -401,12 +403,12 @@ class ShopScene extends Phaser.Scene {
     }
 
     // --- hangar row (bottom-left): ship types
-    D(this.add.text(40, 448, 'HANGAR — stats carry your hull tier', {
+    D(this.add.text(this.ox + 40, 448, 'HANGAR — stats carry your hull tier', {
       fontFamily: 'monospace', fontSize: '12px', color: '#555555'
     }).setOrigin(0, 0.5));
     Object.keys(SHIP_TYPES).forEach((typeKey, i) => {
       const t = SHIP_TYPES[typeKey];
-      const x = 125 + i * 190, y = 496;
+      const x = this.ox + 125 + i * 190, y = 496;
       const owned = this.run.ownedShips.includes(typeKey);
       const current = this.run.shipType === typeKey;
       const st = shipStats(this.run, undefined, typeKey);
@@ -435,18 +437,18 @@ class ShopScene extends Phaser.Scene {
     const pair = canSynth(this.run);
     if (pair) {
       const sw = this.run.weapons[pair[0]];
-      const synBtn = D(this.add.rectangle(370, 282, 260, 22, 0x102310)
+      const synBtn = D(this.add.rectangle(this.ox + 370, 282, 260, 22, 0x102310)
         .setStrokeStyle(1, 0x35e0d0)
         .setInteractive({ useHandCursor: true }));
       synBtn.on('pointerdown', () => this.buySynth());
-      D(this.add.text(370, 282,
+      D(this.add.text(this.ox + 370, 282,
         'SYNTH 2x ' + WEAPON_TYPES[sw.type].name + ' → +1 RARITY · CR ' + fmtCr(synthPrice(sw)), {
           fontFamily: 'monospace', fontSize: '11px', color: '#35e0d0', fontStyle: 'bold'
         }).setOrigin(0.5));
     }
 
     // --- right column: weapon upgrade + reforge + ship level + hull tier + turret bay
-    const ux = 765;
+    const ux = this.ox + 765;
 
     const wpn = this.run.weapons[this.run.active];
     const r = RARITIES[wpn.rarity];

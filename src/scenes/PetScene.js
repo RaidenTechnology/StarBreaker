@@ -89,9 +89,11 @@ class PetScene extends Phaser.Scene {
     this.dynObjs = [];
     const D = o => { this.dynObjs.push(o); return o; };
 
+    // grid was authored for 960 wide — center it on wider (mobile) screens
+    const ox = Math.round((this.scale.width - 960) / 2);
     Object.keys(PETS).forEach((key, i) => {
       const p = PETS[key];
-      const x = 130 + (i % 4) * 235, y = 175 + Math.floor(i / 4) * 220;
+      const x = ox + 130 + (i % 4) * 235, y = 175 + Math.floor(i / 4) * 220;
       const owned = this.run.ownedPets.includes(key);
       const active = this.run.activePet === key;
       const lv = petLevel(this.run, key);

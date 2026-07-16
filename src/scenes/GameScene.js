@@ -231,14 +231,13 @@ class GameScene extends Phaser.Scene {
 
   // ---------- touch controls (mobile) ----------
 
-  // Left half: touch-drag = virtual joystick (base spawns under the finger).
-  // Right half: hold a finger = aim there; no finger = AUTO-AIM nearest threat
-  // (auto-fire is always on, so the game is fully playable one-thumbed).
-  // Bottom strips are UI dead zones so buttons never spawn a stick.
+  // Left ~half: touch-drag = virtual joystick (base spawns under the finger,
+  // drags along past the rim). Aiming is FULLY AUTOMATIC on touch — the ship
+  // locks the nearest threat, auto-fire does the rest; the right thumb only
+  // handles the ULT/Q/F buttons. Bottom strip is a dead zone (weapon slots).
   setupTouchControls() {
-    this.input.addPointer(2);   // move + aim + a button press, concurrently
+    this.input.addPointer(2);   // move + a button press, concurrently
     this.joyPointer = null;
-    this.aimPointer = null;
     this.joyBase = null;
     this.joyBaseGfx = this.add.circle(0, 0, 56)
       .setStrokeStyle(3, 0xf2f2f2, 0.4).setDepth(28).setVisible(false);
@@ -247,28 +246,23 @@ class GameScene extends Phaser.Scene {
     const w = this.scale.width, h = this.scale.height;
 
     this.input.on('pointerdown', p => {
-      if (p.x < w * 0.42 && p.y < h - 110) {
-        if (!this.joyPointer) {
-          this.joyPointer = p;
-          this.joyBase = { x: p.x, y: p.y };
-          this.joyBaseGfx.setPosition(p.x, p.y).setVisible(true);
-          this.joyKnobGfx.setPosition(p.x, p.y).setVisible(true);
-        }
-      } else if (!this.aimPointer && !(p.x > w - 236 && p.y > h - 160)) {
-        this.aimPointer = p;
+      if (p.x < w * 0.46 && p.y < h - 110 && !this.joyPointer) {
+        this.joyPointer = p;
+        this.joyBase = { x: p.x, y: p.y };
+        this.joyBaseGfx.setPosition(p.x, p.y).setVisible(true);
+        this.joyKnobGfx.setPosition(p.x, p.y).setVisible(true);
       }
     });
-    const release = p => {
-      if (p === this.joyPointer) {
-        this.joyPointer = null;
-        this.joyBase = null;
-        this.joyBaseGfx.setVisible(false);
-        this.joyKnobGfx.setVisible(false);
-      }
-      if (p === this.aimPointer) this.aimPointer = null;
-    };
+    const release = p => { if (p === this.joyPointer) this.releaseJoystick(); };
     this.input.on('pointerup', release);
     this.input.on('pointerupoutside', release);
+  }
+
+  releaseJoystick() {
+    this.joyPointer = null;
+    this.joyBase = null;
+    if (this.joyBaseGfx) this.joyBaseGfx.setVisible(false);
+    if (this.joyKnobGfx) this.joyKnobGfx.setVisible(false);
   }
 
   // ---------- HUD ----------
@@ -326,15 +320,18 @@ class GameScene extends Phaser.Scene {
         fontFamily: 'monospace', fontSize: '13px', color: '#555555'
       }).setDepth(20);
     } else {
-      // touch: tappable menu chips replace the keyboard help line
-      // (phone-finger sized — a 28px chip is ~3mm on a 6.7" screen)
-      [['SHOP', 'Shop'], ['SKILL', 'Skills'], ['PETS', 'Pets'], ['TURR', 'Turrets'],
-       ['COLL', 'Collections'], ['OPT', 'Settings']].forEach(([label, key], i) => {
-        const x = 58 + i * 88, y = h - 80;
+      // touch: menu chips live TOP-CENTER — bottom corners belong to the
+      // thumbs and palms brushed them open constantly. They fire on RELEASE
+      // (tap), so a drag that wanders across a chip never triggers it.
+      const chipRow = [['SHOP', 'Shop'], ['SKILL', 'Skills'], ['PETS', 'Pets'],
+        ['TURR', 'Turrets'], ['COLL', 'Collections'], ['OPT', 'Settings']];
+      const rowW = chipRow.length * 88;
+      chipRow.forEach(([label, key], i) => {
+        const x = w / 2 - rowW / 2 + 44 + i * 88, y = 104;
         this.add.rectangle(x, y, 82, 36, 0x111111, 0.9)
           .setStrokeStyle(1, 0x555555).setDepth(21)
           .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => this.openOverlay(key));
+          .on('pointerup', () => this.openOverlay(key));
         this.add.text(x, y, label, {
           fontFamily: 'monospace', fontSize: '13px', color: '#aaaaaa'
         }).setOrigin(0.5).setDepth(22);
@@ -1764,6 +1761,9 @@ class GameScene extends Phaser.Scene {
     const down = this.cursors.down.isDown || this.wasd.S.isDown;
     let mvx = right - left, mvy = down - up;
     let moving = left || right || up || down;
+    // self-heal: a missed pointerup (overlay opened mid-drag, browser stole
+    // the touch) would leave a "stuck" stick that blocks new touches
+    if (this.joyPointer && !this.joyPointer.isDown) this.releaseJoystick();
     if (this.joyPointer && this.joyPointer.isDown && this.joyBase) {
       let dx = this.joyPointer.x - this.joyBase.x;
       let dy = this.joyPointer.y - this.joyBase.y;
@@ -1796,16 +1796,11 @@ class GameScene extends Phaser.Scene {
     }
 
     // aim: desktop follows the mouse (world point recomputed every frame so
-    // scaling never desyncs); touch aims at the held aim-finger, or AUTO-AIMS
-    // the nearest threat when no finger is down
+    // scaling never desyncs); touch is FULL AUTO-AIM on the nearest threat
     if (!window.IS_TOUCH) {
       const p = this.input.activePointer;
       p.updateWorldPoint(this.cameras.main);
       this.ship.rotation = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, p.worldX, p.worldY);
-    } else if (this.aimPointer && this.aimPointer.isDown) {
-      if (this.aimPointer.updateWorldPoint) this.aimPointer.updateWorldPoint(this.cameras.main);
-      this.ship.rotation = Phaser.Math.Angle.Between(this.ship.x, this.ship.y,
-        this.aimPointer.worldX, this.aimPointer.worldY);
     } else {
       const t = this.nearestOf(this.enemies, this.ship.x, this.ship.y)
              || this.nearestOf(this.asteroids, this.ship.x, this.ship.y);
