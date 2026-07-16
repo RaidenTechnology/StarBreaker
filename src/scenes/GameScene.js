@@ -145,6 +145,7 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-Q', () => this.castShockwave());
     this.input.keyboard.on('keydown-F', () => this.castOrbital());
 
+    if (window.IS_TOUCH) this.setupTouchControls();
     this.buildHud();
     this.setupTurret();
     this.setupPet();
@@ -230,6 +231,48 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // ---------- touch controls (mobile) ----------
+
+  // Left half: touch-drag = virtual joystick (base spawns under the finger).
+  // Right half: hold a finger = aim there; no finger = AUTO-AIM nearest threat
+  // (auto-fire is always on, so the game is fully playable one-thumbed).
+  // Bottom strips are UI dead zones so buttons never spawn a stick.
+  setupTouchControls() {
+    this.input.addPointer(2);   // move + aim + a button press, concurrently
+    this.joyPointer = null;
+    this.aimPointer = null;
+    this.joyBase = null;
+    this.joyBaseGfx = this.add.circle(0, 0, 46)
+      .setStrokeStyle(2, 0xf2f2f2, 0.4).setDepth(28).setVisible(false);
+    this.joyKnobGfx = this.add.circle(0, 0, 18, 0xf2f2f2, 0.22)
+      .setDepth(28).setVisible(false);
+    const w = this.scale.width, h = this.scale.height;
+
+    this.input.on('pointerdown', p => {
+      if (p.x < w * 0.42 && p.y < h - 100) {
+        if (!this.joyPointer) {
+          this.joyPointer = p;
+          this.joyBase = { x: p.x, y: p.y };
+          this.joyBaseGfx.setPosition(p.x, p.y).setVisible(true);
+          this.joyKnobGfx.setPosition(p.x, p.y).setVisible(true);
+        }
+      } else if (!this.aimPointer && !(p.x > w - 240 && p.y > h - 150)) {
+        this.aimPointer = p;
+      }
+    });
+    const release = p => {
+      if (p === this.joyPointer) {
+        this.joyPointer = null;
+        this.joyBase = null;
+        this.joyBaseGfx.setVisible(false);
+        this.joyKnobGfx.setVisible(false);
+      }
+      if (p === this.aimPointer) this.aimPointer = null;
+    };
+    this.input.on('pointerup', release);
+    this.input.on('pointerupoutside', release);
+  }
+
   // ---------- HUD ----------
 
   buildHud() {
@@ -270,16 +313,48 @@ class GameScene extends Phaser.Scene {
     this.slotLvls = [];
     for (let i = 0; i < MAX_WEAPON_SLOTS; i++) {
       const x = 36 + i * 54, y = h - 34;
-      this.slotRects.push(this.add.rectangle(x, y, 44, 44, 0x111111).setDepth(20));
+      // slots are tappable/clickable weapon switches (mobile has no 1/2/3 keys)
+      this.slotRects.push(this.add.rectangle(x, y, 44, 44, 0x111111).setDepth(20)
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => this.selectSlot(i)));
       this.slotIcons.push(this.add.image(x, y - 3, 'icon_pistol').setDepth(21).setVisible(false));
       this.slotLvls.push(this.add.text(x + 13, y + 8, '', {
         fontFamily: 'monospace', fontSize: '10px', color: '#aaaaaa'
       }).setOrigin(0.5).setDepth(21));
     }
 
-    this.add.text(16, h - 70, '[B] SHOP  [T] SKILLS  [E] PETS  [Y] TURRETS  [C] COLLECT  [O] OPT  [ESC]/[P] PAUSE  [F11] FULL', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#555555'
-    }).setDepth(20);
+    if (!window.IS_TOUCH) {
+      this.add.text(16, h - 70, '[B] SHOP  [T] SKILLS  [E] PETS  [Y] TURRETS  [C] COLLECT  [O] OPT  [ESC]/[P] PAUSE  [F11] FULL', {
+        fontFamily: 'monospace', fontSize: '13px', color: '#555555'
+      }).setDepth(20);
+    } else {
+      // touch: tappable menu chips replace the keyboard help line
+      [['SHOP', 'Shop'], ['SKILL', 'Skills'], ['PETS', 'Pets'], ['TURR', 'Turrets'],
+       ['COLL', 'Collections'], ['OPT', 'Settings']].forEach(([label, key], i) => {
+        const x = 52 + i * 74, y = h - 76;
+        this.add.rectangle(x, y, 68, 28, 0x111111, 0.9)
+          .setStrokeStyle(1, 0x555555).setDepth(21)
+          .setInteractive({ useHandCursor: true })
+          .on('pointerdown', () => this.openOverlay(key));
+        this.add.text(x, y, label, {
+          fontFamily: 'monospace', fontSize: '11px', color: '#aaaaaa'
+        }).setOrigin(0.5).setDepth(22);
+      });
+      // touch: ultimate buttons (bottom-right, above the cooldown texts)
+      [['ULT', 0x35e0d0, () => this.activateHyper()],
+       ['Q',   0x4a9df8, () => this.castShockwave()],
+       ['F',   0xf5c542, () => this.castOrbital()]].forEach(([label, col, fn], i) => {
+        const x = w - 46 - i * 64, y = h - 116;
+        this.add.circle(x, y, 26, 0x111111, 0.85)
+          .setStrokeStyle(2, col, 0.9).setDepth(21)
+          .setInteractive({ useHandCursor: true })
+          .on('pointerdown', () => fn());
+        this.add.text(x, y, label, {
+          fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold',
+          color: '#' + col.toString(16).padStart(6, '0')
+        }).setOrigin(0.5).setDepth(22);
+      });
+    }
 
     // boss HP bar — hidden until a dreadnought shows up
     this.bossBarBg = this.add.rectangle(w / 2, 66, 304, 14, 0x000000)
@@ -1682,14 +1757,25 @@ class GameScene extends Phaser.Scene {
     if ((this.run.turret || 0) !== this.turretTier) this.setupTurret();
     if ((this.run.activePet || null) !== this.petType) this.setupPet();
 
-    // movement
+    // movement — keyboard, or the virtual joystick when a touch drives it
     const speed = shipStats(this.run).speed;
     const left = this.cursors.left.isDown || this.wasd.A.isDown;
     const right = this.cursors.right.isDown || this.wasd.D.isDown;
     const up = this.cursors.up.isDown || this.wasd.W.isDown;
     const down = this.cursors.down.isDown || this.wasd.S.isDown;
-    const moving = left || right || up || down;
-    this.ship.setVelocity((right - left) * speed, (down - up) * speed);
+    let mvx = right - left, mvy = down - up;
+    let moving = left || right || up || down;
+    if (this.joyPointer && this.joyPointer.isDown && this.joyBase) {
+      const dx = this.joyPointer.x - this.joyBase.x;
+      const dy = this.joyPointer.y - this.joyBase.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 10) { mvx = dx / d; mvy = dy / d; moving = true; }
+      const k = Math.min(d, 44);
+      this.joyKnobGfx.setPosition(
+        this.joyBase.x + (d ? (dx / d) * k : 0),
+        this.joyBase.y + (d ? (dy / d) * k : 0));
+    }
+    this.ship.setVelocity(mvx * speed, mvy * speed);
     this.ship.body.velocity.normalize().scale(speed * (moving ? 1 : 0));
 
     // thruster exhaust from the tail
@@ -1700,11 +1786,22 @@ class GameScene extends Phaser.Scene {
       );
     }
 
-    // aim at mouse — recompute world point every frame so scaling/letterboxing
-    // never desyncs the crosshair from the ship's actual aim
-    const p = this.input.activePointer;
-    p.updateWorldPoint(this.cameras.main);
-    this.ship.rotation = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, p.worldX, p.worldY);
+    // aim: desktop follows the mouse (world point recomputed every frame so
+    // scaling never desyncs); touch aims at the held aim-finger, or AUTO-AIMS
+    // the nearest threat when no finger is down
+    if (!window.IS_TOUCH) {
+      const p = this.input.activePointer;
+      p.updateWorldPoint(this.cameras.main);
+      this.ship.rotation = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, p.worldX, p.worldY);
+    } else if (this.aimPointer && this.aimPointer.isDown) {
+      if (this.aimPointer.updateWorldPoint) this.aimPointer.updateWorldPoint(this.cameras.main);
+      this.ship.rotation = Phaser.Math.Angle.Between(this.ship.x, this.ship.y,
+        this.aimPointer.worldX, this.aimPointer.worldY);
+    } else {
+      const t = this.nearestOf(this.enemies, this.ship.x, this.ship.y)
+             || this.nearestOf(this.asteroids, this.ship.x, this.ship.y);
+      if (t) this.ship.rotation = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, t.x, t.y);
+    }
 
     // auto-fire: the ship shoots continuously — mouse only aims
     this.tryFire(time);

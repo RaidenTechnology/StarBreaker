@@ -12,6 +12,13 @@ const COLORS = {
   dim: 0x555555
 };
 
+// Touch device? → GameScene builds mobile controls: virtual joystick (left),
+// aim finger / auto-aim (right), tap chips for menus, ultimate buttons.
+// ?touch query param forces it on desktop for testing.
+window.IS_TOUCH = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+  || ((navigator.maxTouchPoints || 0) > 1 && /Mac/.test(navigator.platform || ''))
+  || new URLSearchParams(location.search).has('touch');
+
 const config = {
   type: Phaser.AUTO,
   parent: 'game',
