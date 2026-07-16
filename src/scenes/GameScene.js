@@ -132,13 +132,11 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-E', () => this.openOverlay('Pets'));
     this.input.keyboard.on('keydown-C', () => this.openOverlay('Collections'));
     this.input.keyboard.on('keydown-O', () => this.openOverlay('Settings'));
-    // ESC in combat: pause — and drop out of fullscreen (the browser exits
-    // fullscreen on ESC anyway; syncing Phaser's state keeps FIT scaling sane).
-    // Overlays pause this scene, so their own ESC handlers win while open.
-    this.input.keyboard.on('keydown-ESC', () => {
-      if (this.scale.isFullscreen) this.scale.stopFullscreen();
-      this.togglePause();
-    });
+    // ESC in combat: straight to the settings (sound) menu — it pauses the
+    // game by itself. Overlays pause this scene, so their own ESC handlers
+    // win while a menu is open. (In itch's fullscreen the browser still drops
+    // fullscreen on ESC first — the fullscreenchange handler covers that.)
+    this.input.keyboard.on('keydown-ESC', () => this.openOverlay('Settings'));
     this.input.keyboard.on('keydown-P', () => this.togglePause());
     this.input.keyboard.on('keydown-SPACE', () => this.activateHyper());
     this.input.keyboard.on('keydown-Y', () => this.openOverlay('Turrets'));
@@ -324,7 +322,7 @@ class GameScene extends Phaser.Scene {
     }
 
     if (!window.IS_TOUCH) {
-      this.add.text(16, h - 70, '[B] SHOP  [T] SKILLS  [E] PETS  [Y] TURRETS  [C] COLLECT  [O] OPT  [ESC]/[P] PAUSE  [F11] FULL', {
+      this.add.text(16, h - 70, '[B] SHOP  [T] SKILLS  [E] PETS  [Y] TURRETS  [C] COLLECT  [ESC] MENU  [P] PAUSE  [F11] FULL', {
         fontFamily: 'monospace', fontSize: '13px', color: '#555555'
       }).setDepth(20);
     } else {
