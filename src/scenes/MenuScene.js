@@ -23,7 +23,20 @@ class MenuScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '16px', color: '#e3242b'
     }).setOrigin(0.5);
 
-    const start = this.add.text(cx, cy + 40, '[ LAUNCH ]', {
+    // dev presets: jump straight in, fully kitted
+    // ?test29 = floor 29 VERY EASY · ?testinf = floor 29 NIGHTMARE (INFERNAL kapısı)
+    const params = new URLSearchParams(location.search);
+    if (params.has('test29') || params.has('testinf')) {
+      this.registry.set('run', debugRunAt(29, params.has('testinf') ? 5 : 0));
+      this.scene.start('Game', { fresh: false });
+      return;
+    }
+
+    // an F5 mid-run leaves a sessionStorage save — offer to continue it.
+    // Closing the tab wipes the save: every new visit starts from zero.
+    const saved = loadRun();
+
+    const start = this.add.text(cx, cy + 40, saved ? '[ CONTINUE ]' : '[ LAUNCH ]', {
       fontFamily: 'monospace', fontSize: '26px', color: '#f2f2f2', fontStyle: 'bold'
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
@@ -34,8 +47,25 @@ class MenuScene extends Phaser.Scene {
     start.on('pointerdown', () => {
       Sfx.unlock();
       Sfx.blip();
-      this.scene.start('Game', { fresh: true });
+      if (saved) {
+        this.registry.set('run', saved);
+        this.scene.start('Game', { fresh: false });
+      } else {
+        this.scene.start('Game', { fresh: true });
+      }
     });
+
+    if (saved) {
+      const fresh = this.add.text(cx, cy + 72, '[ NEW RUN ]', {
+        fontFamily: 'monospace', fontSize: '14px', color: '#888888'
+      }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+      fresh.on('pointerdown', () => {
+        Sfx.unlock();
+        Sfx.blip();
+        try { sessionStorage.removeItem('sb_run'); } catch (e) {}
+        this.scene.start('Game', { fresh: true });
+      });
+    }
 
     const settings = this.add.text(cx, cy + 95, '[ SETTINGS ]', {
       fontFamily: 'monospace', fontSize: '16px', color: '#888888'

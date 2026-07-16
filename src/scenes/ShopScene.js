@@ -34,9 +34,32 @@ class ShopScene extends Phaser.Scene {
     }).setOrigin(0.5);
     rerollBtn.on('pointerdown', () => this.reroll());
 
+    // bounty beacon — summon an elite dreadnought (x3 reward, +1 chest rarity).
+    // Price compounds +25% per purchase within a life (anti-farm).
+    const bountyBtn = this.add.rectangle(120, 62, 190, 28, 0x1a1024)
+      .setStrokeStyle(1, 0xa85cf0)
+      .setInteractive({ useHandCursor: true });
+    this.bountyText = this.add.text(120, 62, 'BOUNTY  CR ' + fmtCr(bountyPrice(this.run)), {
+      fontFamily: 'monospace', fontSize: '13px', color: '#a85cf0'
+    }).setOrigin(0.5);
+    this.add.text(120, 82, 'summon elite boss · x3 reward', {
+      fontFamily: 'monospace', fontSize: '9px', color: '#666666'
+    }).setOrigin(0.5);
+    bountyBtn.on('pointerdown', () => {
+      const cost = bountyPrice(this.run);
+      if (this.run.bountyPending) { this.deny('BOUNTY ALREADY ACTIVE'); return; }
+      if (this.run.credits < cost) { this.deny(); return; }
+      this.run.credits -= cost;
+      this.run.bountyBought = (this.run.bountyBought || 0) + 1;
+      this.run.bountyPending = true;   // spawns when the shop closes
+      this.bountyText.setText('BOUNTY  CR ' + fmtCr(bountyPrice(this.run)));
+      Sfx.levelup();
+      this.refresh();
+    });
+
     // offers live in the registry so closing/reopening keeps them
     if (!this.registry.get('shopOffers')) {
-      this.registry.set('shopOffers', rollOffers(3, luckLevel(this.run)));
+      this.registry.set('shopOffers', rollOffers(3, this.run));
     }
     this.offers = this.registry.get('shopOffers');
     this.offerObjs = [];
@@ -84,7 +107,7 @@ class ShopScene extends Phaser.Scene {
       '  ·  ' + (1000 / stats.fireRate).toFixed(1) + '/s', {
         fontFamily: 'monospace', fontSize: '13px', color: '#cccccc'
       }).setOrigin(0.5));
-    O(this.add.text(x, y + 52, 'CR ' + o.price, {
+    O(this.add.text(x, y + 52, 'CR ' + fmtCr(o.price), {
       fontFamily: 'monospace', fontSize: '17px', color: '#f5c542', fontStyle: 'bold'
     }).setOrigin(0.5));
 
@@ -102,7 +125,7 @@ class ShopScene extends Phaser.Scene {
   reroll() {
     if (this.run.credits < REROLL_COST) { this.deny(); return; }
     this.run.credits -= REROLL_COST;
-    this.registry.set('shopOffers', rollOffers(3, luckLevel(this.run)));
+    this.registry.set('shopOffers', rollOffers(3, this.run));
     Sfx.buy();
     this.drawOffers();
     this.refresh();
@@ -153,23 +176,111 @@ class ShopScene extends Phaser.Scene {
 
   // ---------- upgrades ----------
 
-  buyUpgrade() {
+  // n = fast-upgrade count; buys until n or credits run out
+  buyUpgrade(n) {
     const wpn = this.run.weapons[this.run.active];
-    const cost = upgradePrice(wpn, this.run);
+    let bought = 0;
+    for (let i = 0; i < (n || 1); i++) {
+      const cost = upgradePrice(wpn, this.run);
+      if (this.run.credits < cost) break;
+      this.run.credits -= cost;
+      wpn.level++;
+      bought++;
+    }
+    if (!bought) { this.deny(); return; }
+    Sfx.buy();
+    this.announceEvos();
+    this.refresh();
+  }
+
+  // evolution can trigger on upgrades (LV10) or after buying the paired skill
+  announceEvos() {
+    checkEvolutions(this.run).forEach(name => {
+      const t = this.add.text(this.scale.width / 2, 268, 'WEAPON EVOLVED — ' + name, {
+        fontFamily: 'monospace', fontSize: '16px', color: '#35e0d0', fontStyle: 'bold'
+      }).setOrigin(0.5);
+      this.tweens.add({ targets: t, alpha: 0, duration: 2200, onComplete: () => t.destroy() });
+      Sfx.levelup();
+    });
+  }
+
+  buyReforge() {
+    const wpn = this.run.weapons[this.run.active];
+    const cost = reforgePrice(wpn);
     if (this.run.credits < cost) { this.deny(); return; }
     this.run.credits -= cost;
-    wpn.level++;
+    wpn.mod = rollReforge();
     Sfx.buy();
+    this.refresh();
+  }
+
+  buySynth() {
+    const pair = canSynth(this.run);
+    if (!pair) return;
+    const a = this.run.weapons[pair[0]], b = this.run.weapons[pair[1]];
+    const cost = synthPrice(a);
+    if (this.run.credits < cost) { this.deny(); return; }
+    this.run.credits -= cost;
+    // fuse: +1 rarity (10% lucky +2), keep the better level, keep mods/evolution
+    const jump = Math.random() < 0.10 ? 2 : 1;
+    a.rarity = Math.min(a.rarity + jump, maxRarity(this.run));
+    a.level = Math.max(a.level, b.level);
+    a.mod = a.mod || b.mod;
+    a.evolved = a.evolved || b.evolved;
+    this.run.weapons.splice(pair[1], 1);
+    if (this.run.active >= this.run.weapons.length) this.run.active = this.run.weapons.length - 1;
+    Sfx.levelup();
+    const t = this.add.text(this.scale.width / 2, 268, 'SYNTHESIZED → ' + RARITIES[a.rarity].name, {
+      fontFamily: 'monospace', fontSize: '15px', color: RARITIES[a.rarity].css, fontStyle: 'bold'
+    }).setOrigin(0.5);
+    this.tweens.add({ targets: t, alpha: 0, duration: 1800, onComplete: () => t.destroy() });
     this.refresh();
   }
 
   buyShipTier() {
     if (this.run.shipTier >= RARITIES.length - 1) return;
+    // locked rarity tiers gate the hull too
+    if (this.run.shipTier + 1 > maxRarity(this.run)) {
+      this.deny('UNLOCK ' + RARITIES[this.run.shipTier + 1].name + ' IN THE SKILL TREE [T]');
+      return;
+    }
     const cost = shipUpgradePrice(this.run.shipTier);
     if (this.run.credits < cost) { this.deny(); return; }
     this.run.credits -= cost;
     this.run.shipTier++;
-    this.run.hp = Math.min(shipStats(this.run).maxHp, this.run.hp + 1);
+    this.run.hp = Math.min(shipStats(this.run).maxHp, this.run.hp + 20);
+    Sfx.levelup();
+    this.refresh();
+  }
+
+  buyShipLevel(n) {
+    let bought = 0;
+    for (let i = 0; i < (n || 1); i++) {
+      const cost = shipLevelPrice(this.run.shipLevel || 1);
+      if (this.run.credits < cost) break;
+      this.run.credits -= cost;
+      this.run.shipLevel = (this.run.shipLevel || 1) + 1;
+      this.run.hp = Math.min(shipStats(this.run).maxHp, this.run.hp + 10);
+      bought++;
+    }
+    if (!bought) { this.deny(); return; }
+    Sfx.levelup();
+    this.refresh();
+  }
+
+  buyTurret() {
+    if (!hasSkill(this.run, 'turrettech')) { this.deny(); return; }
+    const tier = this.run.turret || 0;
+    if (tier >= TURRETS.length) return;
+    // LEGENDARY+ turret tiers need their rarity unlocked in the skill tree
+    if (TURRETS[tier].rarity > maxRarity(this.run)) {
+      this.deny('UNLOCK ' + RARITIES[TURRETS[tier].rarity].name + ' IN THE SKILL TREE [T]');
+      return;
+    }
+    const spec = TURRETS[tier];
+    if (this.run.credits < spec.price) { this.deny(); return; }
+    this.run.credits -= spec.price;
+    this.run.turret = tier + 1;
     Sfx.levelup();
     this.refresh();
   }
@@ -209,7 +320,7 @@ class ShopScene extends Phaser.Scene {
   }
 
   refresh() {
-    this.creditsText.setText('CR ' + this.run.credits);
+    this.creditsText.setText('CR ' + fmtCr(this.run.credits));
     this.dynObjs.forEach(o => o.destroy());
     this.dynObjs = [];
     const D = o => { this.dynObjs.push(o); return o; };
@@ -235,19 +346,23 @@ class ShopScene extends Phaser.Scene {
         .setInteractive({ useHandCursor: true }));
       card.on('pointerdown', () => this.equip(i));
 
+      const ws = weaponStats(wpn);
       D(this.add.image(x, y - 32, t.iconKey).setTint(r.color));
-      D(this.add.text(x, y - 8, t.name, {
-        fontFamily: 'monospace', fontSize: '13px', color: r.css, fontStyle: 'bold'
+      D(this.add.text(x, y - 8, ws.name, {
+        fontFamily: 'monospace', fontSize: wpn.evolved || wpn.mod ? '10px' : '13px',
+        color: wpn.evolved ? '#35e0d0' : r.css, fontStyle: 'bold'
       }).setOrigin(0.5));
-      D(this.add.text(x, y + 9, 'LV' + wpn.level + ' · ' + r.name, {
-        fontFamily: 'monospace', fontSize: '11px', color: '#aaaaaa'
+      const mLv = masteryLevel(this.run, wpn.type);
+      D(this.add.text(x, y + 9,
+        'LV' + wpn.level + ' · ' + r.name + (mLv ? ' · MASTERY ' + mLv : ''), {
+        fontFamily: 'monospace', fontSize: '10px', color: '#aaaaaa'
       }).setOrigin(0.5));
 
       const canSell = this.run.weapons.length > 1;
       const sellBtn = D(this.add.rectangle(x, y + 40, 150, 24, 0x1d1111)
         .setStrokeStyle(1, canSell ? 0xe3242b : 0x444444)
         .setInteractive({ useHandCursor: true }));
-      D(this.add.text(x, y + 40, canSell ? 'SELL  CR ' + sellPrice(wpn) : 'LAST WEAPON', {
+      D(this.add.text(x, y + 40, canSell ? 'SELL  CR ' + fmtCr(sellPrice(wpn)) : 'LAST WEAPON', {
         fontFamily: 'monospace', fontSize: '12px',
         color: canSell ? '#e3242b' : '#555555', fontStyle: 'bold'
       }).setOrigin(0.5));
@@ -282,58 +397,158 @@ class ShopScene extends Phaser.Scene {
         fontFamily: 'monospace', fontSize: '10px', color: '#888888'
       }).setOrigin(0.5));
       D(this.add.text(x + 10, y + 19,
-        current ? 'IN USE' : (owned ? 'SWITCH' : 'CR ' + t.price), {
+        current ? 'IN USE' : (owned ? 'SWITCH' : 'CR ' + fmtCr(t.price)), {
           fontFamily: 'monospace', fontSize: '11px',
           color: current ? '#58d858' : (owned ? '#f2f2f2' : '#f5c542')
         }).setOrigin(0.5));
     });
 
-    // --- right column: weapon upgrade + hull tier
+    // --- synthesis: fuse two identical weapons into one a rarity higher
+    const pair = canSynth(this.run);
+    if (pair) {
+      const sw = this.run.weapons[pair[0]];
+      const synBtn = D(this.add.rectangle(370, 282, 260, 22, 0x102310)
+        .setStrokeStyle(1, 0x35e0d0)
+        .setInteractive({ useHandCursor: true }));
+      synBtn.on('pointerdown', () => this.buySynth());
+      D(this.add.text(370, 282,
+        'SYNTH 2x ' + WEAPON_TYPES[sw.type].name + ' → +1 RARITY · CR ' + fmtCr(synthPrice(sw)), {
+          fontFamily: 'monospace', fontSize: '11px', color: '#35e0d0', fontStyle: 'bold'
+        }).setOrigin(0.5));
+    }
+
+    // --- right column: weapon upgrade + reforge + ship level + hull tier + turret bay
     const ux = 765;
 
     const wpn = this.run.weapons[this.run.active];
     const r = RARITIES[wpn.rarity];
     const st = weaponStats(wpn);
-    const upgBtn = D(this.add.rectangle(ux, 350, 350, 68, 0x111111)
+    const upgBtn = D(this.add.rectangle(ux - 90, 317, 170, 44, 0x111111)
       .setStrokeStyle(2, r.color)
       .setInteractive({ useHandCursor: true }));
-    upgBtn.on('pointerdown', () => this.buyUpgrade());
-    D(this.add.text(ux, 332, 'UPGRADE — ' + st.name + ' LV' + wpn.level + ' → LV' + (wpn.level + 1), {
+    upgBtn.on('pointerdown', () => this.buyUpgrade(1));
+    D(this.add.text(ux - 90, 306, 'UPGRADE  LV' + wpn.level + ' → ' + (wpn.level + 1), {
+      fontFamily: 'monospace', fontSize: '11px', color: r.css, fontStyle: 'bold'
+    }).setOrigin(0.5));
+    D(this.add.text(ux - 90, 324, 'CR ' + fmtCr(upgradePrice(wpn, this.run)), {
+      fontFamily: 'monospace', fontSize: '11px', color: '#f5c542'
+    }).setOrigin(0.5));
+
+    // fast upgrade: dump ALL credits — buys every level you can afford
+    const upgMax = D(this.add.rectangle(ux + 15, 317, 46, 44, 0x181818)
+      .setStrokeStyle(1, r.color, 0.7)
+      .setInteractive({ useHandCursor: true }));
+    upgMax.on('pointerdown', () => this.buyUpgrade(Infinity));
+    D(this.add.text(ux + 15, 317, 'MAX', {
       fontFamily: 'monospace', fontSize: '13px', color: r.css, fontStyle: 'bold'
     }).setOrigin(0.5));
-    D(this.add.text(ux, 350,
-      'DMG ' + (Math.round(st.damage * 10) / 10) + ' → ' +
-      (Math.round(weaponStats({ ...wpn, level: wpn.level + 1 }).damage * 10) / 10), {
-        fontFamily: 'monospace', fontSize: '12px', color: '#aaaaaa'
+
+    // reforge: random stat mod on the active weapon
+    const rfBtn = D(this.add.rectangle(ux + 115, 317, 120, 44, 0x1a1024)
+      .setStrokeStyle(2, 0xa85cf0)
+      .setInteractive({ useHandCursor: true }));
+    rfBtn.on('pointerdown', () => this.buyReforge());
+    D(this.add.text(ux + 115, 306,
+      wpn.mod ? REFORGES[wpn.mod].name : 'REFORGE', {
+        fontFamily: 'monospace', fontSize: '11px', color: '#a85cf0', fontStyle: 'bold'
       }).setOrigin(0.5));
-    D(this.add.text(ux, 368, 'CR ' + upgradePrice(wpn, this.run), {
-      fontFamily: 'monospace', fontSize: '13px', color: '#f5c542', fontStyle: 'bold'
+    D(this.add.text(ux + 115, 324, 'CR ' + fmtCr(reforgePrice(wpn)), {
+      fontFamily: 'monospace', fontSize: '11px', color: '#f5c542'
+    }).setOrigin(0.5));
+
+    // --- ship LEVEL: credit-bought, +10 HP / +5% DMG per level (like weapons)
+    const sLv = this.run.shipLevel || 1;
+    const lvlBtn = D(this.add.rectangle(ux, 366, 350, 44, 0x111111)
+      .setStrokeStyle(2, 0x58d858)
+      .setInteractive({ useHandCursor: true }));
+    lvlBtn.on('pointerdown', () => this.buyShipLevel(1));
+    D(this.add.text(ux - 30, 355, 'SHIP LEVEL — LV' + sLv + ' → LV' + (sLv + 1), {
+      fontFamily: 'monospace', fontSize: '12px', color: '#58d858', fontStyle: 'bold'
+    }).setOrigin(0.5));
+    D(this.add.text(ux - 30, 373, '+10 HP · +5% DMG · CR ' + fmtCr(shipLevelPrice(sLv)), {
+      fontFamily: 'monospace', fontSize: '12px', color: '#f5c542'
+    }).setOrigin(0.5));
+    const lvlMax = D(this.add.rectangle(ux + 145, 366, 46, 36, 0x181818)
+      .setStrokeStyle(1, 0x58d858, 0.7)
+      .setInteractive({ useHandCursor: true }));
+    lvlMax.on('pointerdown', (ptr, lx, ly, event) => {
+      event.stopPropagation();   // sits on top of the main ship-level button
+      this.buyShipLevel(Infinity);
+    });
+    D(this.add.text(ux + 145, 366, 'MAX', {
+      fontFamily: 'monospace', fontSize: '13px', color: '#58d858', fontStyle: 'bold'
     }).setOrigin(0.5));
 
     const ms = shipStats(this.run);
     const maxed = this.run.shipTier >= RARITIES.length - 1;
-    const shipBtn = D(this.add.rectangle(ux, 462, 350, 108, 0x111111)
+    const tierLocked = !maxed && this.run.shipTier + 1 > maxRarity(this.run);
+    const shipBtn = D(this.add.rectangle(ux, 424, 350, 62, 0x111111)
       .setStrokeStyle(2, ms.color)
       .setInteractive({ useHandCursor: true }));
     shipBtn.on('pointerdown', () => this.buyShipTier());
-    D(this.add.image(ux - 140, 452, 'ship_' + this.run.shipType + this.run.shipTier).setScale(1.6));
-    D(this.add.text(ux + 20, 424, 'HULL TIER — ' + ms.name, {
-      fontFamily: 'monospace', fontSize: '14px', color: ms.css, fontStyle: 'bold'
+    D(this.add.image(ux - 140, 424, 'ship_' + this.run.shipType + this.run.shipTier).setScale(1.4));
+    D(this.add.text(ux + 20, 405, 'HULL TIER — ' + ms.name, {
+      fontFamily: 'monospace', fontSize: '13px', color: ms.css, fontStyle: 'bold'
     }).setOrigin(0.5));
-    D(this.add.text(ux + 20, 445,
+    D(this.add.text(ux + 20, 422,
       'HP ' + ms.maxHp + ' · DMG x' + ms.dmgMult.toFixed(2) + ' · SPD ' + ms.speed, {
-        fontFamily: 'monospace', fontSize: '12px', color: '#aaaaaa'
+        fontFamily: 'monospace', fontSize: '11px', color: '#aaaaaa'
       }).setOrigin(0.5));
     if (maxed) {
-      D(this.add.text(ux + 20, 472, 'MAX TIER', {
-        fontFamily: 'monospace', fontSize: '13px', color: ms.css, fontStyle: 'bold'
+      D(this.add.text(ux + 20, 440, 'MAX TIER', {
+        fontFamily: 'monospace', fontSize: '12px', color: ms.css, fontStyle: 'bold'
+      }).setOrigin(0.5));
+    } else if (tierLocked) {
+      const next = RARITIES[this.run.shipTier + 1];
+      D(this.add.text(ux + 20, 440, next.name + ' LOCKED — unlock it in the skill tree [T]', {
+        fontFamily: 'monospace', fontSize: '10px', color: '#e3242b'
       }).setOrigin(0.5));
     } else {
       const next = shipStats(this.run, this.run.shipTier + 1);
-      D(this.add.text(ux + 20, 468, '→ ' + next.name + ':  +1 HP · DMG x' + next.dmgMult.toFixed(2), {
-        fontFamily: 'monospace', fontSize: '11px', color: next.css
+      D(this.add.text(ux + 20, 440,
+        '→ ' + next.name + ':  +20 HP · DMG x' + next.dmgMult.toFixed(2) +
+        '  ·  CR ' + fmtCr(shipUpgradePrice(this.run.shipTier)), {
+          fontFamily: 'monospace', fontSize: '10px', color: next.css
+        }).setOrigin(0.5));
+    }
+
+    // --- turret bay: gated by the TURRET TECH skill, tiers bought in order
+    const unlocked = hasSkill(this.run, 'turrettech');
+    const tier = this.run.turret || 0;
+    const tColor = !unlocked ? 0x444444
+                 : tier < TURRETS.length ? TURRET_COLORS[tier] : TURRET_COLORS[tier - 1];
+    const tBtn = D(this.add.rectangle(ux, 496, 350, 66, 0x111111)
+      .setStrokeStyle(2, tColor, unlocked ? 1 : 0.6));
+
+    if (!unlocked) {
+      D(this.add.text(ux, 488, 'TURRET BAY — LOCKED', {
+        fontFamily: 'monospace', fontSize: '13px', color: '#666666', fontStyle: 'bold'
       }).setOrigin(0.5));
-      D(this.add.text(ux + 20, 488, 'CR ' + shipUpgradePrice(this.run.shipTier), {
+      D(this.add.text(ux, 506, 'unlock TURRET TECH in the skill tree [T]', {
+        fontFamily: 'monospace', fontSize: '11px', color: '#555555'
+      }).setOrigin(0.5));
+    } else if (tier >= TURRETS.length) {
+      const cur = TURRETS[tier - 1];
+      D(this.add.image(ux - 150, 496, 'turret').setTint(TURRET_COLORS[tier - 1]).setScale(1.4));
+      D(this.add.text(ux, 488, cur.name + ' — MAX', {
+        fontFamily: 'monospace', fontSize: '13px',
+        color: RARITIES[4].css, fontStyle: 'bold'
+      }).setOrigin(0.5));
+      D(this.add.text(ux, 506, cur.desc, {
+        fontFamily: 'monospace', fontSize: '11px', color: '#aaaaaa'
+      }).setOrigin(0.5));
+    } else {
+      const next = TURRETS[tier];
+      tBtn.setInteractive({ useHandCursor: true });
+      tBtn.on('pointerdown', () => this.buyTurret());
+      D(this.add.image(ux - 150, 496, 'turret').setTint(TURRET_COLORS[tier]).setScale(1.4));
+      D(this.add.text(ux + 10, 478, (tier === 0 ? 'BUY ' : 'UPGRADE → ') + next.name, {
+        fontFamily: 'monospace', fontSize: '13px', color: '#f2f2f2', fontStyle: 'bold'
+      }).setOrigin(0.5));
+      D(this.add.text(ux + 10, 496, next.desc, {
+        fontFamily: 'monospace', fontSize: '11px', color: '#aaaaaa'
+      }).setOrigin(0.5));
+      D(this.add.text(ux + 10, 514, 'CR ' + fmtCr(next.price), {
         fontFamily: 'monospace', fontSize: '13px', color: '#f5c542', fontStyle: 'bold'
       }).setOrigin(0.5));
     }

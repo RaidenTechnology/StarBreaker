@@ -29,7 +29,10 @@ const config = {
       debug: false
     }
   },
-  scene: [BootScene, MenuScene, GameScene, ShopScene, SkillScene, SettingsScene, EndScene]
+  scene: [BootScene, MenuScene, GameScene, ShopScene, SkillScene, PetScene,
+          DraftScene, SectorScene, CollectionScene, TurretScene, SettingsScene,
+          EndScene, EndingScene]
 };
 
 const game = new Phaser.Game(config);
+window.starBreaker = game;   // debug/test handle (div#game shadows window.game)

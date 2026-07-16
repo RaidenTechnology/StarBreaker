@@ -1,0 +1,72 @@
+// DraftScene — in-run level-up: pick 1 of 3 temporary upgrades.
+// Draft picks live in run.draftPicks and are wiped on death.
+
+class DraftScene extends Phaser.Scene {
+  constructor() {
+    super('Draft');
+  }
+
+  create() {
+    this.run = this.registry.get('run');
+    const w = this.scale.width, h = this.scale.height;
+
+    this.add.rectangle(w / 2, h / 2, w, h, 0x000000, 0.9).setInteractive();
+
+    this.add.text(w / 2, h / 2 - 150, 'LEVEL UP — DRAFT ' + (this.run.draftLevel || 1), {
+      fontFamily: 'monospace', fontSize: '26px', color: '#a85cf0', fontStyle: 'bold'
+    }).setOrigin(0.5);
+    this.add.text(w / 2, h / 2 - 120, 'choose one — lost on death', {
+      fontFamily: 'monospace', fontSize: '12px', color: '#555555'
+    }).setOrigin(0.5);
+
+    const cards = rollDraftCards(this.run, 3);
+    cards.forEach((d, i) => {
+      const x = w / 2 + (i - (cards.length - 1) / 2) * 260, y = h / 2 + 10;
+      const stacks = draftCount(this.run, d.id);
+
+      const card = this.add.rectangle(x, y, 230, 150, 0x151022)
+        .setStrokeStyle(2, 0xa85cf0)
+        .setInteractive({ useHandCursor: true });
+      card.on('pointerover', () => card.setFillStyle(0x241a38));
+      card.on('pointerout', () => card.setFillStyle(0x151022));
+      card.on('pointerdown', () => this.pick(d));
+
+      this.add.text(x, y - 40, d.name, {
+        fontFamily: 'monospace', fontSize: '16px', color: '#f2f2f2', fontStyle: 'bold'
+      }).setOrigin(0.5);
+      this.add.text(x, y - 10, d.desc, {
+        fontFamily: 'monospace', fontSize: '12px', color: '#cccccc',
+        wordWrap: { width: 210 }, align: 'center'
+      }).setOrigin(0.5);
+      this.add.text(x, y + 45, 'LV ' + stacks + ' / ' + d.max, {
+        fontFamily: 'monospace', fontSize: '11px', color: '#a85cf0'
+      }).setOrigin(0.5);
+    });
+
+    // exhausted pool (everything maxed): rare, but never trap the player
+    if (!cards.length) {
+      this.add.text(w / 2, h / 2, 'ALL DRAFTS MAXED — +200 CR', {
+        fontFamily: 'monospace', fontSize: '16px', color: '#f5c542', fontStyle: 'bold'
+      }).setOrigin(0.5);
+      this.run.credits += 200;
+      this.time.delayedCall(900, () => this.close(true));
+    }
+  }
+
+  pick(d) {
+    if (!this.run.draftPicks) this.run.draftPicks = {};
+    this.run.draftPicks[d.id] = draftCount(this.run, d.id) + 1;
+    if (d.id === 'd_maxhp') this.run.hp += 15;   // plating also heals on pickup
+    this.close(true);
+  }
+
+  close(levelUp) {
+    if (levelUp) {
+      this.run.xp = Math.max(0, (this.run.xp || 0) - draftXpNeeded(this.run.draftLevel || 1));
+      this.run.draftLevel = (this.run.draftLevel || 1) + 1;
+      Sfx.levelup();
+    }
+    this.scene.stop();
+    this.scene.resume('Game');   // Game's resume handler re-checks leftover XP
+  }
+}

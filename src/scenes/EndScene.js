@@ -6,7 +6,7 @@ class EndScene extends Phaser.Scene {
   init(data) {
     this.penalty = data.penalty || 0;
     this.credits = data.credits || 0;
-    this.level = data.level || 1;
+    this.diff = data.diff || 'VERY EASY';
   }
 
   create() {
@@ -24,15 +24,19 @@ class EndScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '48px', color: '#e3242b', fontStyle: 'bold'
     }).setOrigin(0.5);
 
-    this.add.text(cx, cy - 34, 'SALVAGE FEE  -CR ' + this.penalty, {
+    this.add.text(cx, cy - 58, 'thrown back to floor 1 — ' + this.diff, {
+      fontFamily: 'monospace', fontSize: '16px', color: '#ff8830'
+    }).setOrigin(0.5);
+
+    this.add.text(cx, cy - 34, 'SALVAGE FEE  -CR ' + fmtCr(this.penalty), {
       fontFamily: 'monospace', fontSize: '22px', color: '#e3242b'
     }).setOrigin(0.5);
 
-    this.add.text(cx, cy + 2, 'CR ' + this.credits + ' remaining', {
+    this.add.text(cx, cy + 2, 'CR ' + fmtCr(this.credits) + ' remaining', {
       fontFamily: 'monospace', fontSize: '18px', color: '#f5c542'
     }).setOrigin(0.5);
 
-    this.add.text(cx, cy + 34, 'weapons, ship & level kept — LV ' + this.level + ' · ' + levelName(this.level), {
+    this.add.text(cx, cy + 34, 'weapons, gear & skills kept — the climb starts over', {
       fontFamily: 'monospace', fontSize: '14px', color: '#aaaaaa'
     }).setOrigin(0.5);
 

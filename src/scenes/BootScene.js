@@ -94,6 +94,27 @@ class BootScene extends Phaser.Scene {
     g.generateTexture('enemy', 36, 26);
     g.clear();
 
+    // ---- interceptor: needle-thin kamikaze dart, points right (HARD+)
+    g.fillStyle(0x5a2222).fillTriangle(0, 7, 32, 12, 0, 17);
+    g.fillStyle(0xff8830).fillTriangle(12, 10, 26, 12, 12, 14);   // hot core stripe
+    g.fillStyle(0xe3242b);
+    g.fillTriangle(2, 8, 10, 8, 2, 3);                            // swept fins
+    g.fillTriangle(2, 16, 10, 16, 2, 21);
+    g.fillStyle(0xff8830).fillRect(0, 10, 3, 4);                  // engine glow
+    g.generateTexture('enemy_int', 32, 24);
+    g.clear();
+
+    // ---- warper: void diamond with a glowing core (VERY HARD+)
+    g.fillStyle(0x3a1545);
+    g.fillTriangle(13, 0, 26, 13, 13, 26);
+    g.fillTriangle(13, 0, 0, 13, 13, 26);
+    g.fillStyle(0xa85cf0);
+    g.fillTriangle(13, 6, 20, 13, 13, 20);
+    g.fillTriangle(13, 6, 6, 13, 13, 20);
+    g.fillStyle(0x35e0d0).fillCircle(13, 13, 3);                  // warp core
+    g.generateTexture('enemy_warp', 26, 26);
+    g.clear();
+
     // ---- bullets: one look per weapon type (white → tinted by rarity at fire time)
     g.fillStyle(0xffffff).fillRect(0, 0, 10, 4);           // pistol: classic bolt
     g.generateTexture('b_pistol', 10, 4);
@@ -112,33 +133,51 @@ class BootScene extends Phaser.Scene {
     g.generateTexture('b_railgun', 24, 5);
     g.clear();
 
-    // ---- weapon icons (white silhouettes → tinted by rarity). 36x24
-    g.fillStyle(0xffffff);
-    g.fillRect(6, 8, 24, 5);                               // pistol: barrel + grip
-    g.fillRect(8, 13, 6, 9);
+    // ---- weapon icons (white/gray silhouettes → tinted by rarity). 36x24
+    // Layered grays = worn-metal sci-fi look; bright dots = energy cells.
+    g.fillStyle(0xdddddd).fillRect(10, 8, 22, 4);          // pistol: slide
+    g.fillStyle(0xffffff).fillRect(10, 12, 18, 3);         // frame
+    g.fillStyle(0x999999).fillRect(30, 9, 4, 2);           // muzzle
+    g.fillStyle(0xbbbbbb).fillRect(12, 15, 6, 8);          // grip (angled feel)
+    g.fillStyle(0xaaaaaa).fillRect(13, 17, 5, 6);
+    g.fillStyle(0xffffff).fillRect(20, 13, 4, 3);          // trigger guard
+    g.fillStyle(0x666666).fillCircle(26, 10, 1.5);         // energy cell
     g.generateTexture('icon_pistol', 36, 24);
     g.clear();
 
-    g.fillStyle(0xffffff);
-    g.fillRect(4, 8, 28, 5);                               // smg: barrel + grip + mag + stock
-    g.fillRect(12, 13, 6, 8);
-    g.fillRect(21, 13, 5, 6);
-    g.fillRect(2, 5, 4, 8);
+    g.fillStyle(0xbbbbbb).fillRect(2, 7, 6, 6);            // smg: folding stock
+    g.fillStyle(0xdddddd).fillRect(7, 8, 22, 5);           // receiver
+    g.fillStyle(0xffffff).fillRect(29, 9, 6, 3);           // barrel + shroud
+    g.fillStyle(0x999999).fillRect(26, 7, 2, 2);           // sight
+    g.fillStyle(0xaaaaaa).fillRect(13, 13, 5, 9);          // mag
+    g.fillStyle(0x888888).fillRect(14, 19, 4, 3);
+    g.fillStyle(0xcccccc).fillRect(21, 13, 4, 5);          // grip
+    g.fillStyle(0x666666).fillCircle(10, 10, 1.5);         // cell
     g.generateTexture('icon_smg', 36, 24);
     g.clear();
 
-    g.fillStyle(0xffffff);
-    g.fillRect(2, 9, 26, 4);                               // shotgun: long barrel + pump + stock
-    g.fillRect(8, 13, 9, 4);
-    g.fillTriangle(28, 9, 36, 9, 36, 20);
+    g.fillStyle(0xbbbbbb).fillTriangle(28, 8, 36, 8, 36, 20);  // shotgun: stock
+    g.fillStyle(0xdddddd).fillRect(2, 8, 27, 4);           // twin barrel
+    g.fillStyle(0xffffff).fillRect(2, 12, 24, 2);
+    g.fillStyle(0x999999).fillRect(0, 8, 3, 6);            // muzzle brake
+    g.fillStyle(0xaaaaaa).fillRect(8, 14, 10, 4);          // pump
+    g.fillStyle(0x888888).fillRect(9, 15, 8, 2);
+    g.fillStyle(0x666666).fillCircle(24, 10, 1.5);         // cell
     g.generateTexture('icon_shotgun', 36, 24);
     g.clear();
 
-    g.fillStyle(0xffffff);
-    g.fillRect(2, 10, 32, 5);                              // railgun: rail + coils
-    g.fillRect(8, 6, 3, 13);
-    g.fillRect(16, 6, 3, 13);
-    g.fillRect(24, 6, 3, 13);
+    g.fillStyle(0xcccccc).fillRect(1, 10, 34, 4);          // railgun: main rail
+    g.fillStyle(0xffffff).fillRect(1, 11, 34, 2);          // hot core line
+    g.fillStyle(0xdddddd);                                 // accelerator coils
+    g.fillRect(7, 5, 4, 14);
+    g.fillRect(15, 4, 4, 16);
+    g.fillRect(23, 5, 4, 14);
+    g.fillStyle(0x888888);                                 // coil cores
+    g.fillRect(8, 9, 2, 6);
+    g.fillRect(16, 9, 2, 6);
+    g.fillRect(24, 9, 2, 6);
+    g.fillStyle(0xffffff).fillTriangle(33, 8, 36, 12, 33, 16);  // muzzle flare
+    g.fillStyle(0xaaaaaa).fillRect(2, 15, 7, 5);           // grip block
     g.generateTexture('icon_railgun', 36, 24);
     g.clear();
 
@@ -171,6 +210,93 @@ class BootScene extends Phaser.Scene {
     g.fillStyle(0x7d6c58).fillCircle(54, 54, 18);
     g.lineStyle(5, 0x8a7a5a, 0.9).strokeEllipse(64, 64, 116, 30);
     g.generateTexture('planet2', 128, 128);
+    g.clear();
+
+    // ---- boss: dreadnought — big brutal wedge, points right. 72x48
+    g.fillStyle(0x4a1a1a).fillTriangle(2, 4, 68, 24, 2, 44);          // hull
+    g.fillStyle(0x2e0f0f).fillTriangle(2, 12, 34, 24, 2, 36);         // intake shadow
+    g.fillStyle(0xe3242b).fillTriangle(22, 16, 48, 24, 22, 32);       // core stripe
+    g.fillStyle(0x6a2a2a);
+    g.fillRect(4, 0, 18, 8);                                          // top pylon
+    g.fillRect(4, 40, 18, 8);                                         // bottom pylon
+    g.fillStyle(0xe3242b);
+    g.fillRect(18, 2, 8, 4);                                          // pylon guns
+    g.fillRect(18, 42, 8, 4);
+    g.fillStyle(0xff8830).fillRect(0, 20, 4, 8);                      // engine glow
+    g.lineStyle(2, 0xe3242b, 0.8).strokeTriangle(2, 4, 68, 24, 2, 44);
+    g.generateTexture('boss', 72, 48);
+    g.clear();
+
+    // ---- pets: 14x14 drones, distinct silhouette per type (tinted at spawn)
+    g.fillStyle(0xffffff).fillRect(2, 4, 10, 7);                      // miner: body + drill
+    g.fillStyle(0xcccccc).fillTriangle(12, 4, 14, 7, 12, 11);
+    g.fillStyle(0x666666).fillRect(4, 6, 4, 3);
+    g.generateTexture('pet_miner', 14, 14);
+    g.clear();
+
+    g.fillStyle(0xffffff).fillCircle(6, 7, 5);                        // gunner: pod + barrel
+    g.fillStyle(0xcccccc).fillRect(9, 6, 5, 3);
+    g.generateTexture('pet_gunner', 14, 14);
+    g.clear();
+
+    g.fillStyle(0xffffff).fillRect(3, 3, 8, 8);                       // collector: box + claws
+    g.fillStyle(0xcccccc);
+    g.fillRect(0, 2, 3, 2);
+    g.fillRect(0, 10, 3, 2);
+    g.generateTexture('pet_collector', 14, 14);
+    g.clear();
+
+    g.fillStyle(0xffffff).fillCircle(7, 7, 6);                        // repair: pod + cross
+    g.fillStyle(0x888888).fillRect(5, 3, 4, 8);
+    g.fillStyle(0x888888).fillRect(3, 5, 8, 4);
+    g.generateTexture('pet_repair', 14, 14);
+    g.clear();
+
+    g.fillStyle(0xffffff).fillRect(2, 5, 7, 5);                       // sniper: body + long barrel
+    g.fillStyle(0xcccccc).fillRect(9, 6, 7, 2);
+    g.fillStyle(0x666666).fillRect(4, 3, 3, 2);                       // scope
+    g.generateTexture('pet_sniper', 16, 14);
+    g.clear();
+
+    g.fillStyle(0xffffff).fillCircle(7, 6, 5);                        // bomber: pod + bomb
+    g.fillStyle(0xcccccc).fillCircle(7, 12, 3);
+    g.fillStyle(0x666666).fillRect(6, 8, 2, 2);
+    g.generateTexture('pet_bomber', 14, 16);
+    g.clear();
+
+    g.fillStyle(0xffffff).fillRect(4, 4, 7, 7);                       // guard: core + shield arc
+    g.lineStyle(2, 0xcccccc, 1).strokeCircle(7, 7, 6);
+    g.generateTexture('pet_guard', 15, 15);
+    g.clear();
+
+    // ---- chest: drawn white/gray so the rarity tint colors it. 22x16
+    g.fillStyle(0xffffff).fillRect(1, 6, 20, 9);           // body
+    g.fillStyle(0xcccccc).fillRect(1, 1, 20, 5);           // lid
+    g.fillStyle(0x555555).fillRect(1, 6, 20, 2);           // seam
+    g.fillStyle(0xffffff).fillRect(9, 6, 4, 6);            // lock plate
+    g.generateTexture('chest', 22, 16);
+    g.clear();
+
+    // ---- turret: orbital drone, white → tinted per tier. 16x16
+    g.fillStyle(0xcccccc).fillRect(7, 0, 2, 8);            // barrel
+    g.fillStyle(0x999999).fillRect(5, 1, 6, 2);            // muzzle collar
+    g.fillStyle(0xffffff).fillCircle(8, 10, 5);            // pod
+    g.fillStyle(0x666666).fillCircle(8, 10, 2);            // core
+    g.fillStyle(0xdddddd).fillRect(2, 8, 3, 4);            // side thrusters
+    g.fillStyle(0xdddddd).fillRect(11, 8, 3, 4);
+    g.generateTexture('turret', 16, 16);
+    g.clear();
+
+    // ---- deployable ground turret (Y menu): tripod + rotating head. 22x22
+    g.fillStyle(0x888888);                                 // tripod legs
+    g.fillTriangle(11, 14, 2, 21, 6, 21);
+    g.fillTriangle(11, 14, 20, 21, 16, 21);
+    g.fillTriangle(11, 14, 9, 22, 13, 22);
+    g.fillStyle(0xffffff).fillCircle(11, 10, 6);           // head
+    g.fillStyle(0xcccccc).fillRect(11, 8, 10, 4);          // twin barrel
+    g.fillStyle(0x555555).fillRect(19, 9, 3, 2);
+    g.fillStyle(0x666666).fillCircle(11, 10, 2);           // sensor core
+    g.generateTexture('deturret', 24, 24);
     g.clear();
 
     // ---- pixel: 2x2 white (stars + particles)
