@@ -58,8 +58,28 @@ function applyCanvasFilter() {
   c.style.imageRendering = 'pixelated';
 }
 window.addEventListener('resize', () => setTimeout(applyCanvasFilter, 60));
-document.addEventListener('fullscreenchange', () => setTimeout(applyCanvasFilter, 60));
 game.events.once('ready', applyCanvasFilter);
+
+// Keyboard Lock (Chromium): the browser normally SWALLOWS ESC in fullscreen —
+// the page never sees the key, so it can't close a menu or pause first.
+// Locking ESC hands the key to the game; holding ESC still force-exits
+// (browser escape hatch). Silently unsupported on Firefox/Safari.
+function syncKeyboardLock() {
+  if (!navigator.keyboard || !navigator.keyboard.lock) return;
+  if (document.fullscreenElement) navigator.keyboard.lock(['Escape']).catch(() => {});
+  else navigator.keyboard.unlock();
+}
+
+document.addEventListener('fullscreenchange', () => {
+  setTimeout(applyCanvasFilter, 60);
+  syncKeyboardLock();
+  // dropped out of fullscreen mid-combat (any route — ESC on browsers without
+  // keyboard lock, F11, the itch button): pause so the resize can't kill you
+  if (!document.fullscreenElement) {
+    const sc = game.scene.getScene('Game');
+    if (sc && sc.scene.isActive() && !sc.paused && !sc.gameOver) sc.togglePause();
+  }
+});
 
 // F11 normally fullscreens the BROWSER PAGE (useless inside itch's iframe) —
 // hijack it and fullscreen the game canvas itself instead
