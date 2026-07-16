@@ -19,6 +19,16 @@ window.IS_TOUCH = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
   || ((navigator.maxTouchPoints || 0) > 1 && /Mac/.test(navigator.platform || ''))
   || new URLSearchParams(location.search).has('touch');
 
+// Mobile: match the internal width to the DEVICE aspect ratio so FIT leaves
+// no pillarbox bars (modern phones are 20:9+, wider than the 16:9 default).
+// Every scene lays itself out from scale.width, so the world just widens.
+let GW = GAME_WIDTH;
+if (window.IS_TOUCH && window.screen) {
+  const a = Math.max(screen.width, screen.height)
+          / Math.max(1, Math.min(screen.width, screen.height));
+  GW = Math.max(GAME_WIDTH, Math.min(1320, Math.round(GAME_HEIGHT * a)));
+}
+
 const config = {
   type: Phaser.AUTO,
   parent: 'game',
@@ -27,7 +37,7 @@ const config = {
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
-    width: GAME_WIDTH,
+    width: GW,
     height: GAME_HEIGHT
   },
   render: {

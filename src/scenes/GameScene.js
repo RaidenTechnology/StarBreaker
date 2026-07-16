@@ -240,21 +240,21 @@ class GameScene extends Phaser.Scene {
     this.joyPointer = null;
     this.aimPointer = null;
     this.joyBase = null;
-    this.joyBaseGfx = this.add.circle(0, 0, 46)
-      .setStrokeStyle(2, 0xf2f2f2, 0.4).setDepth(28).setVisible(false);
-    this.joyKnobGfx = this.add.circle(0, 0, 18, 0xf2f2f2, 0.22)
+    this.joyBaseGfx = this.add.circle(0, 0, 56)
+      .setStrokeStyle(3, 0xf2f2f2, 0.4).setDepth(28).setVisible(false);
+    this.joyKnobGfx = this.add.circle(0, 0, 22, 0xf2f2f2, 0.22)
       .setDepth(28).setVisible(false);
     const w = this.scale.width, h = this.scale.height;
 
     this.input.on('pointerdown', p => {
-      if (p.x < w * 0.42 && p.y < h - 100) {
+      if (p.x < w * 0.42 && p.y < h - 110) {
         if (!this.joyPointer) {
           this.joyPointer = p;
           this.joyBase = { x: p.x, y: p.y };
           this.joyBaseGfx.setPosition(p.x, p.y).setVisible(true);
           this.joyKnobGfx.setPosition(p.x, p.y).setVisible(true);
         }
-      } else if (!this.aimPointer && !(p.x > w - 240 && p.y > h - 150)) {
+      } else if (!this.aimPointer && !(p.x > w - 236 && p.y > h - 160)) {
         this.aimPointer = p;
       }
     });
@@ -327,28 +327,29 @@ class GameScene extends Phaser.Scene {
       }).setDepth(20);
     } else {
       // touch: tappable menu chips replace the keyboard help line
+      // (phone-finger sized — a 28px chip is ~3mm on a 6.7" screen)
       [['SHOP', 'Shop'], ['SKILL', 'Skills'], ['PETS', 'Pets'], ['TURR', 'Turrets'],
        ['COLL', 'Collections'], ['OPT', 'Settings']].forEach(([label, key], i) => {
-        const x = 52 + i * 74, y = h - 76;
-        this.add.rectangle(x, y, 68, 28, 0x111111, 0.9)
+        const x = 58 + i * 88, y = h - 80;
+        this.add.rectangle(x, y, 82, 36, 0x111111, 0.9)
           .setStrokeStyle(1, 0x555555).setDepth(21)
           .setInteractive({ useHandCursor: true })
           .on('pointerdown', () => this.openOverlay(key));
         this.add.text(x, y, label, {
-          fontFamily: 'monospace', fontSize: '11px', color: '#aaaaaa'
+          fontFamily: 'monospace', fontSize: '13px', color: '#aaaaaa'
         }).setOrigin(0.5).setDepth(22);
       });
       // touch: ultimate buttons (bottom-right, above the cooldown texts)
       [['ULT', 0x35e0d0, () => this.activateHyper()],
        ['Q',   0x4a9df8, () => this.castShockwave()],
        ['F',   0xf5c542, () => this.castOrbital()]].forEach(([label, col, fn], i) => {
-        const x = w - 46 - i * 64, y = h - 116;
-        this.add.circle(x, y, 26, 0x111111, 0.85)
+        const x = w - 50 - i * 72, y = h - 124;
+        this.add.circle(x, y, 30, 0x111111, 0.85)
           .setStrokeStyle(2, col, 0.9).setDepth(21)
           .setInteractive({ useHandCursor: true })
           .on('pointerdown', () => fn());
         this.add.text(x, y, label, {
-          fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold',
+          fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold',
           color: '#' + col.toString(16).padStart(6, '0')
         }).setOrigin(0.5).setDepth(22);
       });
@@ -1764,11 +1765,21 @@ class GameScene extends Phaser.Scene {
     let mvx = right - left, mvy = down - up;
     let moving = left || right || up || down;
     if (this.joyPointer && this.joyPointer.isDown && this.joyBase) {
-      const dx = this.joyPointer.x - this.joyBase.x;
-      const dy = this.joyPointer.y - this.joyBase.y;
-      const d = Math.hypot(dx, dy);
+      let dx = this.joyPointer.x - this.joyBase.x;
+      let dy = this.joyPointer.y - this.joyBase.y;
+      let d = Math.hypot(dx, dy);
+      // finger past the rim: the base drags along, so direction flips respond
+      // instantly instead of fighting a far-away anchor
+      if (d > 56) {
+        this.joyBase.x = this.joyPointer.x - (dx / d) * 56;
+        this.joyBase.y = this.joyPointer.y - (dy / d) * 56;
+        this.joyBaseGfx.setPosition(this.joyBase.x, this.joyBase.y);
+        dx = this.joyPointer.x - this.joyBase.x;
+        dy = this.joyPointer.y - this.joyBase.y;
+        d = 56;
+      }
       if (d > 10) { mvx = dx / d; mvy = dy / d; moving = true; }
-      const k = Math.min(d, 44);
+      const k = Math.min(d, 56);
       this.joyKnobGfx.setPosition(
         this.joyBase.x + (d ? (dx / d) * k : 0),
         this.joyBase.y + (d ? (dy / d) * k : 0));
