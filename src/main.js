@@ -16,6 +16,7 @@ const config = {
   type: Phaser.AUTO,
   parent: 'game',
   backgroundColor: COLORS.bg,
+  disableContextMenu: true,   // right-click menu steals focus and wedges WASD
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -61,4 +62,12 @@ document.addEventListener('keydown', e => {
     if (game.scale.isFullscreen) game.scale.stopFullscreen();
     else game.scale.startFullscreen();
   }
+});
+
+// focus loss (context menu, alt-tab, iframe blur) swallows keyup events and
+// leaves WASD wedged down — release every key the moment focus goes away
+window.addEventListener('blur', () => {
+  game.scene.getScenes(true).forEach(s => {
+    if (s.input && s.input.keyboard) s.input.keyboard.resetKeys();
+  });
 });
