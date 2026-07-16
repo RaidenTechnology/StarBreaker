@@ -73,11 +73,19 @@ function syncKeyboardLock() {
 document.addEventListener('fullscreenchange', () => {
   setTimeout(applyCanvasFilter, 60);
   syncKeyboardLock();
-  // dropped out of fullscreen mid-combat (any route — ESC on browsers without
-  // keyboard lock, F11, the itch button): pause so the resize can't kill you
+  // Dropped out of fullscreen. itch runs the game in an IFRAME and Chrome only
+  // grants keyboard lock to the main frame — there ESC always exits fullscreen
+  // before we see the key. Honor the player's intent anyway: close whatever
+  // overlay is open, then pause combat so the resize can't kill them.
   if (!document.fullscreenElement) {
-    const sc = game.scene.getScene('Game');
-    if (sc && sc.scene.isActive() && !sc.paused && !sc.gameOver) sc.togglePause();
+    ['Shop', 'Skills', 'Pets', 'Turrets', 'Collections', 'Settings'].forEach(k => {
+      const s = game.scene.getScene(k);
+      if (s && s.scene.isActive() && s.close) s.close();
+    });
+    setTimeout(() => {
+      const sc = game.scene.getScene('Game');
+      if (sc && sc.scene.isActive() && !sc.paused && !sc.gameOver) sc.togglePause();
+    }, 80);
   }
 });
 
