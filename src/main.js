@@ -22,6 +22,9 @@ const config = {
     width: GAME_WIDTH,
     height: GAME_HEIGHT
   },
+  render: {
+    roundPixels: true
+  },
   physics: {
     default: 'arcade',
     arcade: {
@@ -36,3 +39,16 @@ const config = {
 
 const game = new Phaser.Game(config);
 window.starBreaker = game;   // debug/test handle (div#game shadows window.game)
+
+// Upscale filter: ALWAYS nearest-neighbor. At fractional zoom pixels double
+// unevenly, but text stays sharp-edged and readable — bilinear ('auto') smears
+// the small monospace fonts into an unreadable blur in fullscreen
+// (player feedback, 16 Jul).
+function applyCanvasFilter() {
+  const c = game.canvas;
+  if (!c) return;
+  c.style.imageRendering = 'pixelated';
+}
+window.addEventListener('resize', () => setTimeout(applyCanvasFilter, 60));
+document.addEventListener('fullscreenchange', () => setTimeout(applyCanvasFilter, 60));
+game.events.once('ready', applyCanvasFilter);

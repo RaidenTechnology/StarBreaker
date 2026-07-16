@@ -19,9 +19,18 @@ class TurretScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '24px', color: '#f2f2f2', fontStyle: 'bold'
     }).setOrigin(0.5);
 
-    this.creditsText = this.add.text(w - 24, 20, '', {
+    this.creditsText = this.add.text(w - 64, 20, '', {
       fontFamily: 'monospace', fontSize: '17px', color: '#f5c542'
     }).setOrigin(1, 0);
+
+    // visible ✕ — in fullscreen ESC exits the browser instead of the overlay
+    const xBtn = this.add.rectangle(w - 26, 24, 32, 32, 0x1d1111)
+      .setStrokeStyle(2, 0xe3242b).setDepth(30)
+      .setInteractive({ useHandCursor: true });
+    this.add.text(w - 26, 24, 'X', {
+      fontFamily: 'monospace', fontSize: '17px', color: '#e3242b', fontStyle: 'bold'
+    }).setOrigin(0.5).setDepth(31);
+    xBtn.on('pointerdown', () => this.close());
 
     this.dynObjs = [];
     this.input.keyboard.on('keydown-Y', () => this.close());

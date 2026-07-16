@@ -21,9 +21,10 @@ class ShopScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '12px', color: '#555555'
     }).setOrigin(0.5);
 
-    this.creditsText = this.add.text(w - 24, 16, '', {
+    this.creditsText = this.add.text(w - 64, 16, '', {
       fontFamily: 'monospace', fontSize: '20px', color: '#f5c542'
     }).setOrigin(1, 0);
+    this.addCloseX();
 
     // reroll button — offers persist until you pay to refresh them
     const rerollBtn = this.add.rectangle(w - 94, 62, 150, 28, 0x111111)
@@ -48,14 +49,20 @@ class ShopScene extends Phaser.Scene {
     bountyBtn.on('pointerdown', () => {
       const cost = bountyPrice(this.run);
       if (this.run.bountyPending) { this.deny('BOUNTY ALREADY ACTIVE'); return; }
+      // 45s cooldown between bounties — no more spam-kill credit farming
+      const cdLeft = (this.run.bountyCdUntil || 0) - Date.now();
+      if (cdLeft > 0) { this.deny('BOUNTY RECHARGING — ' + Math.ceil(cdLeft / 1000) + 's'); return; }
       if (this.run.credits < cost) { this.deny(); return; }
       this.run.credits -= cost;
       this.run.bountyBought = (this.run.bountyBought || 0) + 1;
       this.run.bountyPending = true;   // spawns when the shop closes
-      this.bountyText.setText('BOUNTY  CR ' + fmtCr(bountyPrice(this.run)));
+      this.run.bountyCdUntil = Date.now() + 45000;
       Sfx.levelup();
       this.refresh();
     });
+    // label live-updates while the cooldown ticks down
+    this.updateBountyLabel();
+    this.time.addEvent({ delay: 500, loop: true, callback: () => this.updateBountyLabel() });
 
     // offers live in the registry so closing/reopening keeps them
     if (!this.registry.get('shopOffers')) {
@@ -304,6 +311,27 @@ class ShopScene extends Phaser.Scene {
   }
 
   // ---------- helpers ----------
+
+  // visible ✕ — in fullscreen ESC exits the browser instead of the overlay
+  addCloseX() {
+    const w = this.scale.width;
+    const xBtn = this.add.rectangle(w - 26, 24, 32, 32, 0x1d1111)
+      .setStrokeStyle(2, 0xe3242b).setDepth(30)
+      .setInteractive({ useHandCursor: true });
+    this.add.text(w - 26, 24, 'X', {
+      fontFamily: 'monospace', fontSize: '17px', color: '#e3242b', fontStyle: 'bold'
+    }).setOrigin(0.5).setDepth(31);
+    xBtn.on('pointerdown', () => this.close());
+  }
+
+  // bounty button label: price / ACTIVE / cooldown countdown
+  updateBountyLabel() {
+    if (!this.bountyText || !this.bountyText.active) return;
+    const cdLeft = (this.run.bountyCdUntil || 0) - Date.now();
+    this.bountyText.setText(this.run.bountyPending ? 'BOUNTY ACTIVE'
+      : cdLeft > 0 ? 'BOUNTY — ' + Math.ceil(cdLeft / 1000) + 's'
+      : 'BOUNTY  CR ' + fmtCr(bountyPrice(this.run)));
+  }
 
   deny(msg) {
     Sfx.denied();
