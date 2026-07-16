@@ -271,7 +271,7 @@ class GameScene extends Phaser.Scene {
       }).setOrigin(0.5).setDepth(21));
     }
 
-    this.add.text(16, h - 70, '[B] SHOP  [T] SKILLS  [E] PETS  [Y] TURRETS  [C] COLLECT  [ESC] OPT  [P] PAUSE', {
+    this.add.text(16, h - 70, '[B] SHOP  [T] SKILLS  [E] PETS  [Y] TURRETS  [C] COLLECT  [ESC] OPT  [P] PAUSE  [F11] FULL', {
       fontFamily: 'monospace', fontSize: '13px', color: '#555555'
     }).setDepth(20);
 

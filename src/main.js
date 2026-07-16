@@ -52,3 +52,13 @@ function applyCanvasFilter() {
 window.addEventListener('resize', () => setTimeout(applyCanvasFilter, 60));
 document.addEventListener('fullscreenchange', () => setTimeout(applyCanvasFilter, 60));
 game.events.once('ready', applyCanvasFilter);
+
+// F11 normally fullscreens the BROWSER PAGE (useless inside itch's iframe) —
+// hijack it and fullscreen the game canvas itself instead
+document.addEventListener('keydown', e => {
+  if (e.key === 'F11') {
+    e.preventDefault();
+    if (game.scale.isFullscreen) game.scale.stopFullscreen();
+    else game.scale.startFullscreen();
+  }
+});
