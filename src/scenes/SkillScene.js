@@ -1,9 +1,30 @@
-// SkillScene — skill TREE overlay (T key). Grows upward: tier 0 sits at the
-// bottom, scroll (mouse wheel / drag) climbs toward the more valuable skills.
+// SkillScene — STAGED skill tree overlay (T key). No scrolling: skills come
+// in three stages (early → mid → top) and only unlocked stages are shown.
+// Owning EVERY skill of a stage reveals the next one — a surprise ladder.
+// ◀ ▶ arrows browse cleared stages, so multi-level skills stay upgradable.
 // Nodes unlock with lifetime asteroids broken (XP gate) + credits (cost).
 
-const SKILL_TIER_H = 132;         // vertical distance between tiers
 const SKILL_COL_W = 280;          // horizontal distance between columns
+
+// stage boundaries by tier (see SKILLS in gamedata.js)
+const SKILL_STAGES = [
+  { name: 'STAGE I — ROOKIE CIRCUIT',  t0: 0,  t1: 4 },
+  { name: 'STAGE II — VETERAN CIRCUIT', t0: 5,  t1: 8 },
+  { name: 'STAGE III — ELITE CIRCUIT',  t0: 9,  t1: 12 }
+];
+
+// a stage is complete once every skill in it is owned (level 1+)
+function stageComplete(run, i) {
+  const st = SKILL_STAGES[i];
+  return SKILLS.every(s => s.tier < st.t0 || s.tier > st.t1 || hasSkill(run, s.id));
+}
+
+// highest visible stage: each stage opens when ALL previous ones are complete
+function maxStageUnlocked(run) {
+  let m = 0;
+  while (m < SKILL_STAGES.length - 1 && stageComplete(run, m)) m++;
+  return m;
+}
 
 class SkillScene extends Phaser.Scene {
   constructor() {
@@ -16,42 +37,48 @@ class SkillScene extends Phaser.Scene {
 
     this.add.rectangle(w / 2, h / 2, w, h, 0x000000, 0.92).setInteractive();
 
-    // scrollable world: nodes live in this container, header stays fixed
-    this.tree = this.add.container(0, 0);
-    this.scroll = 0;
-    const maxTier = Math.max(...SKILLS.map(s => s.tier));
-    this.maxScroll = Math.max(0, (maxTier + 1) * SKILL_TIER_H - (h - 220));
-
-    // wheel up = climb the tree (tree slides down revealing higher tiers)
-    this.input.on('wheel', (p, objs, dx, dy) => {
-      this.scroll = Phaser.Math.Clamp(this.scroll - dy * 0.6, 0, this.maxScroll);
-      this.tree.y = this.scroll;
-    });
+    this.stageView = maxStageUnlocked(this.run);
 
     // fixed header
     this.add.rectangle(w / 2, 40, w, 80, 0x000000, 0.85).setDepth(5);
-    this.add.text(w / 2, 26, 'SKILL TREE', {
-      fontFamily: 'monospace', fontSize: '24px', color: '#f2f2f2', fontStyle: 'bold'
+    this.add.text(w / 2, 22, 'SKILL TREE', {
+      fontFamily: 'monospace', fontSize: '22px', color: '#f2f2f2', fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(6);
-    this.add.text(w / 2, 52, 'scroll up the tree — higher tiers, stronger skills · [T]/[ESC] close', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#555555'
+    this.stageText = this.add.text(w / 2, 50, '', {
+      fontFamily: 'monospace', fontSize: '15px', color: '#a85cf0', fontStyle: 'bold'
+    }).setOrigin(0.5).setDepth(6);
+    this.hintText = this.add.text(w / 2, 70, '', {
+      fontFamily: 'monospace', fontSize: '11px', color: '#555555'
     }).setOrigin(0.5).setDepth(6);
 
-    this.creditsText = this.add.text(w - 64, 18, '', {
-      fontFamily: 'monospace', fontSize: '18px', color: '#f5c542'
+    // stage browse arrows (only cleared stages are reachable)
+    this.leftArrow = this.add.text(w / 2 - 250, 50, '◀', {
+      fontFamily: 'monospace', fontSize: '26px', color: '#f2f2f2', fontStyle: 'bold'
+    }).setOrigin(0.5).setDepth(6).setPadding(12)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => this.browse(-1));
+    this.rightArrow = this.add.text(w / 2 + 250, 50, '▶', {
+      fontFamily: 'monospace', fontSize: '26px', color: '#f2f2f2', fontStyle: 'bold'
+    }).setOrigin(0.5).setDepth(6).setPadding(12)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => this.browse(1));
+
+    this.creditsText = this.add.text(w - 64, 12, '', {
+      fontFamily: 'monospace', fontSize: '16px', color: '#f5c542'
     }).setOrigin(1, 0).setDepth(6);
+    this.rocksText = this.add.text(24, 12, '', {
+      fontFamily: 'monospace', fontSize: '14px', color: '#9a9a9a'
+    }).setDepth(6);
 
-    // visible ✕ — in fullscreen ESC exits the browser instead of the overlay
+    // visible ✕ — in fullscreen ESC exits the browser instead of the overlay.
+    // Fires on RELEASE so the closing touch never spills into the game scene.
     const xBtn = this.add.rectangle(w - 26, 24, 32, 32, 0x1d1111)
       .setStrokeStyle(2, 0xe3242b).setDepth(30)
       .setInteractive({ useHandCursor: true });
     this.add.text(w - 26, 24, 'X', {
       fontFamily: 'monospace', fontSize: '17px', color: '#e3242b', fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(31);
-    xBtn.on('pointerdown', () => this.close());
-    this.rocksText = this.add.text(24, 18, '', {
-      fontFamily: 'monospace', fontSize: '18px', color: '#9a9a9a'
-    }).setDepth(6);
+    xBtn.on('pointerup', () => this.close());
 
     this.dynObjs = [];
 
@@ -61,11 +88,30 @@ class SkillScene extends Phaser.Scene {
     this.refresh();
   }
 
-  // node center in tree-container coordinates (tier 0 near the bottom)
+  stageSkills(i) {
+    const st = SKILL_STAGES[i];
+    return SKILLS.filter(s => s.tier >= st.t0 && s.tier <= st.t1);
+  }
+
+  browse(dir) {
+    const next = this.stageView + dir;
+    if (next < 0 || next > maxStageUnlocked(this.run)) { Sfx.denied(); return; }
+    this.stageView = next;
+    Sfx.blip();
+    this.refresh();
+  }
+
+  // node center for the CURRENT stage view — lower tiers at the bottom,
+  // row height compressed so every stage fits on screen without scrolling
   nodePos(s) {
+    const st = SKILL_STAGES[this.stageView];
+    const rows = st.t1 - st.t0 + 1;
+    const top = 92, bottom = this.scale.height - 16;
+    const rowH = (bottom - top) / rows;
     return {
       x: this.scale.width / 2 + s.col * SKILL_COL_W,
-      y: this.scale.height - 130 - s.tier * SKILL_TIER_H
+      y: bottom - rowH / 2 - (s.tier - st.t0) * rowH,
+      cardH: Math.min(96, rowH - 6)
     };
   }
 
@@ -78,6 +124,7 @@ class SkillScene extends Phaser.Scene {
       this.tweens.add({ targets: this.creditsText, alpha: 0.2, duration: 90, yoyo: true, repeat: 2 });
       return;
     }
+    const prevMax = maxStageUnlocked(this.run);
     this.run.credits -= cost;
     if (s.costs) {
       if (!this.run.skillLv) this.run.skillLv = {};
@@ -92,34 +139,66 @@ class SkillScene extends Phaser.Scene {
       }).setOrigin(0.5).setDepth(7);
       this.tweens.add({ targets: t, alpha: 0, duration: 2200, onComplete: () => t.destroy() });
     });
+    // stage cleared → the next circuit reveals itself (the surprise moment)
+    const newMax = maxStageUnlocked(this.run);
+    if (newMax > prevMax) {
+      this.stageView = newMax;
+      this.cameras.main.flash(500, 90, 40, 140);
+      const b = this.add.text(this.scale.width / 2, this.scale.height / 2,
+        'NEW STAGE UNLOCKED\n' + SKILL_STAGES[newMax].name, {
+          fontFamily: 'monospace', fontSize: '30px', color: '#a85cf0',
+          fontStyle: 'bold', align: 'center'
+        }).setOrigin(0.5).setDepth(40);
+      this.tweens.add({
+        targets: b, alpha: 0, y: b.y - 40, duration: 2400, ease: 'Cubic.easeIn',
+        onComplete: () => b.destroy()
+      });
+      Sfx.levelup();
+    }
     this.refresh();
   }
 
   refresh() {
+    const stage = SKILL_STAGES[this.stageView];
+    const skills = this.stageSkills(this.stageView);
+    const owned = skills.filter(s => hasSkill(this.run, s.id)).length;
+    const maxUnlocked = maxStageUnlocked(this.run);
+
     this.creditsText.setText('CR ' + fmtCr(this.run.credits));
     this.rocksText.setText('ROCKS BROKEN  ' + this.run.totalBroken);
+    this.stageText.setText(stage.name + ' · ' + owned + '/' + skills.length);
+    this.hintText.setText(
+      this.stageView === maxUnlocked && maxUnlocked < SKILL_STAGES.length - 1
+        ? 'own EVERY skill here to reveal the next stage · [T]/[ESC] close'
+        : 'higher stages, stronger skills · [T]/[ESC] close');
+    this.leftArrow.setVisible(this.stageView > 0);
+    this.rightArrow.setVisible(this.stageView < maxUnlocked);
+
     this.dynObjs.forEach(o => o.destroy());
     this.dynObjs = [];
-    const D = o => { this.dynObjs.push(o); this.tree.add(o); return o; };
+    const D = o => { this.dynObjs.push(o); return o; };
 
-    // prerequisite branches first, so cards draw over them
+    // prerequisite branches first, so cards draw over them (in-stage only —
+    // cross-stage prereqs are always owned once the stage is visible)
     const lines = D(this.add.graphics());
-    SKILLS.forEach(s => {
+    skills.forEach(s => {
       if (!s.req) return;
-      const from = this.nodePos(SKILLS.find(k => k.id === s.req));
+      const reqSkill = SKILLS.find(k => k.id === s.req);
+      if (reqSkill.tier < stage.t0 || reqSkill.tier > stage.t1) return;
+      const from = this.nodePos(reqSkill);
       const to = this.nodePos(s);
       const on = hasSkill(this.run, s.req);
       lines.lineStyle(2, on ? 0x58d858 : 0x333333, on ? 0.9 : 0.6);
-      lines.lineBetween(from.x, from.y - 48, to.x, to.y + 48);
+      lines.lineBetween(from.x, from.y - from.cardH / 2, to.x, to.y + to.cardH / 2);
     });
 
-    SKILLS.forEach(s => {
-      const { x, y } = this.nodePos(s);
+    skills.forEach(s => {
+      const { x, y, cardH } = this.nodePos(s);
       const state = skillState(this.run, s);
 
       const border = state === 'unlocked' ? 0x58d858
                    : state === 'available' ? 0xf2f2f2 : 0x444444;
-      const card = D(this.add.rectangle(x, y, 240, 96,
+      const card = D(this.add.rectangle(x, y, 240, cardH,
         state === 'unlocked' ? 0x102310 : 0x111111)
         .setStrokeStyle(2, border, state === 'locked' ? 0.5 : 1));
       if (state === 'available') {

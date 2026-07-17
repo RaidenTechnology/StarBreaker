@@ -32,7 +32,7 @@ class SettingsScene extends Phaser.Scene {
     this.add.text(w / 2, h / 2 + 90, '[ CLOSE ]', {
       fontFamily: 'monospace', fontSize: '18px', color: '#e3242b', fontStyle: 'bold'
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.close());
+      .on('pointerup', () => this.close());
 
     this.input.keyboard.on('keydown-O', () => this.close());
     this.input.keyboard.on('keydown-ESC', () => this.close());

@@ -29,7 +29,7 @@ class DraftScene extends Phaser.Scene {
         .setInteractive({ useHandCursor: true });
       card.on('pointerover', () => card.setFillStyle(0x241a38));
       card.on('pointerout', () => card.setFillStyle(0x151022));
-      card.on('pointerdown', () => this.pick(d));
+      card.on('pointerup', () => this.pick(d));
 
       this.add.text(x, y - 40, d.name, {
         fontFamily: 'monospace', fontSize: '16px', color: '#f2f2f2', fontStyle: 'bold'

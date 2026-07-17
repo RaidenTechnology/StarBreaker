@@ -37,6 +37,7 @@ class GameScene extends Phaser.Scene {
     this.nextPoison = 0;       // pool spawn throttle
     this.shockReadyAt = 0;     // SHOCKWAVE [Q] cooldown
     this.orbReadyAt = 0;       // ORBITAL STRIKE [F] cooldown
+    this.orbitalAiming = false; // touch: ORBITAL armed, waiting for a target tap
     this.deployed = [];        // placed ground turrets
     this.droneSprites = [];    // ORBIT DRONE draft sprites
     this.forcefieldUp = false; // FORCEFIELD draft shield
@@ -172,6 +173,10 @@ class GameScene extends Phaser.Scene {
     this.events.off('resume');
     this.events.on('resume', () => {
       this.run = this.registry.get('run');
+      // clear any touch state the overlay interrupted mid-gesture — a stuck
+      // joystick or armed targeting would eat the first tap after the menu
+      if (window.IS_TOUCH) this.releaseJoystick();
+      this.orbitalAiming = false;
       this.ship.setTexture('ship_' + this.run.shipType + this.run.shipTier);
       if ((this.run.turret || 0) !== this.turretTier) this.setupTurret();
       if ((this.run.activePet || null) !== this.petType) this.setupPet();
@@ -234,7 +239,7 @@ class GameScene extends Phaser.Scene {
   // Left ~half: touch-drag = virtual joystick (base spawns under the finger,
   // drags along past the rim). Aiming is FULLY AUTOMATIC on touch — the ship
   // locks the nearest threat, auto-fire does the rest; the right thumb only
-  // handles the ULT/Q/F buttons. Bottom strip is a dead zone (weapon slots).
+  // handles the ULT/Q/F buttons and weapon slots (all bottom-right).
   setupTouchControls() {
     this.input.addPointer(2);   // move + a button press, concurrently
     this.joyPointer = null;
@@ -245,8 +250,16 @@ class GameScene extends Phaser.Scene {
       .setDepth(28).setVisible(false);
     const w = this.scale.width, h = this.scale.height;
 
-    this.input.on('pointerdown', p => {
-      if (p.x < w * 0.46 && p.y < h - 110 && !this.joyPointer) {
+    this.input.on('pointerdown', (p, over) => {
+      // ORBITAL armed: this tap IS the strike order — anywhere on the field.
+      // Taps landing on interactive UI (buttons/slots/chips) keep their own
+      // handlers and don't waste the strike.
+      if (this.orbitalAiming && !(over && over.length)) {
+        this.orbitalAiming = false;
+        this.castOrbital(p.x, p.y);
+        return;
+      }
+      if (p.x < w * 0.46 && !this.joyPointer) {
         this.joyPointer = p;
         this.joyBase = { x: p.x, y: p.y };
         this.joyBaseGfx.setPosition(p.x, p.y).setVisible(true);
@@ -299,12 +312,14 @@ class GameScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '11px', color: '#888888'
     }).setOrigin(1, 0).setDepth(20);
 
-    // weapon slots bottom-left
+    // weapon slots: bottom-left on desktop; on touch they move BOTTOM-RIGHT
+    // under the ability buttons — the left side belongs to the joystick and
+    // slots there kept eating movement touches
     this.slotRects = [];
     this.slotIcons = [];
     this.slotLvls = [];
     for (let i = 0; i < MAX_WEAPON_SLOTS; i++) {
-      const x = 36 + i * 54, y = h - 34;
+      const x = window.IS_TOUCH ? w - 144 + i * 54 : 36 + i * 54, y = h - 34;
       // slots are tappable/clickable weapon switches (mobile has no 1/2/3 keys)
       this.slotRects.push(this.add.rectangle(x, y, 44, 44, 0x111111).setDepth(20)
         .setInteractive({ useHandCursor: true })
@@ -336,19 +351,27 @@ class GameScene extends Phaser.Scene {
           fontFamily: 'monospace', fontSize: '13px', color: '#aaaaaa'
         }).setOrigin(0.5).setDepth(22);
       });
-      // touch: ultimate buttons (bottom-right, above the cooldown texts)
-      [['ULT', 0x35e0d0, () => this.activateHyper()],
-       ['Q',   0x4a9df8, () => this.castShockwave()],
-       ['F',   0xf5c542, () => this.castOrbital()]].forEach(([label, col, fn], i) => {
+      // touch: ultimate buttons (bottom-right, above the cooldown texts).
+      // State-aware: grey ghost until the skill-tree node is bought, grey with
+      // a countdown while cooling, colored when ready (updateAbilityBtns).
+      // ORBITAL is two-step on touch: tap F to arm, tap the field to strike.
+      this.abilityBtns = [];
+      [['ULT', 0x35e0d0, 'hyper'],
+       ['Q',   0x4a9df8, 'shockwave'],
+       ['F',   0xf5c542, 'orbital']].forEach(([label, col, skill], i) => {
         const x = w - 50 - i * 72, y = h - 124;
-        this.add.circle(x, y, 30, 0x111111, 0.85)
+        const css = '#' + col.toString(16).padStart(6, '0');
+        const circle = this.add.circle(x, y, 30, 0x111111, 0.85)
           .setStrokeStyle(2, col, 0.9).setDepth(21)
           .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => fn());
-        this.add.text(x, y, label, {
-          fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold',
-          color: '#' + col.toString(16).padStart(6, '0')
+          .on('pointerdown', () => this.pressAbility(skill));
+        const text = this.add.text(x, y, label, {
+          fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: css
         }).setOrigin(0.5).setDepth(22);
+        const cd = this.add.text(x, y, '', {
+          fontFamily: 'monospace', fontSize: '18px', fontStyle: 'bold', color: '#aaaaaa'
+        }).setOrigin(0.5).setDepth(22).setVisible(false);
+        this.abilityBtns.push({ skill, col, css, circle, text, cd });
       });
     }
 
@@ -364,16 +387,22 @@ class GameScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '11px', color: '#e3242b', fontStyle: 'bold'
     }).setOrigin(0.5, 0).setDepth(20).setVisible(false);
 
-    // active-skill status stack (bottom-right) — shown once each skill is owned
+    // HYPER frame glow — the screen border breathes turquoise while it's up
+    this.hyperFrame = this.add.rectangle(w / 2, h / 2, w - 6, h - 6)
+      .setStrokeStyle(6, 0x35e0d0, 0.7).setDepth(26).setVisible(false);
+
+    // active-skill status stack (bottom-right) — desktop only: on touch the
+    // ability buttons show their own cooldown counters and the weapon slots
+    // occupy this corner
     this.hyperText = this.add.text(w - 16, h - 34, '', {
       fontFamily: 'monospace', fontSize: '13px', color: '#58d858', fontStyle: 'bold'
-    }).setOrigin(1, 0.5).setDepth(20);
+    }).setOrigin(1, 0.5).setDepth(20).setVisible(!window.IS_TOUCH);
     this.qText = this.add.text(w - 16, h - 52, '', {
       fontFamily: 'monospace', fontSize: '13px', color: '#35e0d0', fontStyle: 'bold'
-    }).setOrigin(1, 0.5).setDepth(20);
+    }).setOrigin(1, 0.5).setDepth(20).setVisible(!window.IS_TOUCH);
     this.fText = this.add.text(w - 16, h - 70, '', {
       fontFamily: 'monospace', fontSize: '13px', color: '#f5c542', fontStyle: 'bold'
-    }).setOrigin(1, 0.5).setDepth(20);
+    }).setOrigin(1, 0.5).setDepth(20).setVisible(!window.IS_TOUCH);
 
     this.pauseText = this.add.text(w / 2, h / 2, 'PAUSED', {
       fontFamily: 'monospace', fontSize: '48px', color: '#f2f2f2', fontStyle: 'bold'
@@ -440,6 +469,7 @@ class GameScene extends Phaser.Scene {
     // scene.launch silently ignores unknown keys but pause() would still fire,
     // freezing the game with no overlay to resume it (seen with stale caches)
     if (!this.scene.get(key)) return;
+    this.orbitalAiming = false;   // a menu tap must never become a strike order
     Sfx.blip();
     this.scene.launch(key, { from: 'Game' });
     this.scene.pause();
@@ -1058,6 +1088,7 @@ class GameScene extends Phaser.Scene {
     if (this.shieldGfx) this.shieldGfx.setVisible(false);
     if (this.petSprite) this.petSprite.setVisible(false);
     if (this.hyperGfx) this.hyperGfx.setVisible(false);
+    if (this.hyperFrame) this.hyperFrame.setVisible(false);
 
     // the black hole opens where the guardian died — the gate into INFERNAL
     // is the GREAT singularity: far bigger, far louder
@@ -1195,6 +1226,7 @@ class GameScene extends Phaser.Scene {
       if (this.shieldGfx) this.shieldGfx.setVisible(false);
       if (this.petSprite) this.petSprite.setVisible(false);
       if (this.hyperGfx) this.hyperGfx.setVisible(false);
+      if (this.hyperFrame) this.hyperFrame.setVisible(false);
 
       // wreck penalty scales with the sector you chose (50% / 65% / 100%),
       // and death throws you back to FLOOR 1 of the current difficulty.
@@ -1333,6 +1365,60 @@ class GameScene extends Phaser.Scene {
 
   // ---------- SHOCKWAVE [Q] / ORBITAL STRIKE [F] ----------
 
+  // touch ability buttons — HYPER/SHOCKWAVE fire instantly, ORBITAL arms a
+  // targeting mode: the NEXT tap on the field is the strike point
+  pressAbility(skill) {
+    if (skill === 'hyper') return this.activateHyper();
+    if (skill === 'shockwave') return this.castShockwave();
+    const lv = skillLevel(this.run, 'orbital');
+    if (!lv || this.gameOver || this.paused) return;
+    if (this.time.now < this.orbReadyAt) { Sfx.denied(); return; }
+    this.orbitalAiming = !this.orbitalAiming;   // second F tap cancels
+    if (this.orbitalAiming) {
+      this.popup(this.ship.x, this.ship.y - 44, 'SELECT TARGET', '#f5c542');
+    }
+    Sfx.blip();
+  }
+
+  // per-frame button states: locked = grey ghost, cooling = grey + countdown,
+  // hyper active = lit with seconds left, orbital armed = white pulse, else colored
+  updateAbilityBtns(time) {
+    this.abilityBtns.forEach(b => {
+      const lv = skillLevel(this.run, b.skill);
+      const readyAt = b.skill === 'hyper' ? this.hyperReadyAt
+                    : b.skill === 'shockwave' ? this.shockReadyAt : this.orbReadyAt;
+      const activeLeft = b.skill === 'hyper' && time < this.hyperUntil
+        ? Math.ceil((this.hyperUntil - time) / 1000) : 0;
+      const cdLeft = time < readyAt ? Math.ceil((readyAt - time) / 1000) : 0;
+
+      const setCd = (txt, color) => {
+        b.text.setVisible(false);
+        b.cd.setVisible(true);
+        if (b.cd.text !== txt) b.cd.setText(txt).setColor(color);
+      };
+      if (!lv) {                       // not bought in the skill tree yet
+        b.circle.setStrokeStyle(2, 0x555555, 0.6).setAlpha(0.5);
+        b.text.setVisible(true).setColor('#555555');
+        b.cd.setVisible(false);
+      } else if (activeLeft) {         // HYPER running — show time remaining
+        b.circle.setStrokeStyle(3, b.col, 1).setAlpha(1);
+        setCd('' + activeLeft, b.css);
+      } else if (cdLeft) {             // cooling down — grey + counter
+        b.circle.setStrokeStyle(2, 0x555555, 0.8).setAlpha(0.65);
+        setCd('' + cdLeft, '#aaaaaa');
+      } else if (b.skill === 'orbital' && this.orbitalAiming) {
+        const pulse = 0.6 + 0.4 * Math.sin(time * 0.015);
+        b.circle.setStrokeStyle(3, 0xffffff, pulse).setAlpha(1);
+        b.text.setVisible(true).setColor('#ffffff');
+        b.cd.setVisible(false);
+      } else {                         // ready
+        b.circle.setStrokeStyle(2, b.col, 0.9).setAlpha(1);
+        b.text.setVisible(true).setColor(b.css);
+        b.cd.setVisible(false);
+      }
+    });
+  }
+
   castShockwave() {
     const lv = skillLevel(this.run, 'shockwave');
     if (!lv || this.gameOver || this.paused) return;
@@ -1363,16 +1449,22 @@ class GameScene extends Phaser.Scene {
     this.enemyBullets.clear(true, true);   // the wave wipes incoming fire
   }
 
-  castOrbital() {
+  // (tx, ty) = explicit strike point from touch targeting; keyboard [F]
+  // omits them and strikes at the mouse cursor as before
+  castOrbital(tx, ty) {
     const lv = skillLevel(this.run, 'orbital');
     if (!lv || this.gameOver || this.paused) return;
     const now = this.time.now;
     if (now < this.orbReadyAt) { Sfx.denied(); return; }
     this.orbReadyAt = now + ORBITAL_CD;
 
-    const p = this.input.activePointer;
-    p.updateWorldPoint(this.cameras.main);
-    const x = p.worldX, y = p.worldY;
+    let x = tx, y = ty;
+    if (x === undefined) {
+      const p = this.input.activePointer;
+      p.updateWorldPoint(this.cameras.main);
+      x = p.worldX;
+      y = p.worldY;
+    }
     const radius = 90 + 15 * lv;
     const dmg = (60 + 60 * lv) * damageMult(this.run);
 
@@ -1889,7 +1981,13 @@ class GameScene extends Phaser.Scene {
       this.hyperGfx.setPosition(this.ship.x, this.ship.y)
         .setScale(1 + 0.08 * Math.sin(time * 0.02));
     }
-    if (skillLevel(this.run, 'hyper') > 0) {
+    // frame glow breathes while HYPER is up, vanishes with it
+    this.hyperFrame.setVisible(hyperOn);
+    if (hyperOn) this.hyperFrame.setAlpha(0.35 + 0.3 * Math.sin(time * 0.008));
+
+    // touch ability buttons: locked/cooldown/ready states
+    if (this.abilityBtns) this.updateAbilityBtns(time);
+    if (!window.IS_TOUCH && skillLevel(this.run, 'hyper') > 0) {
       const txt = hyperOn ? 'HYPER ' + Math.ceil((this.hyperUntil - time) / 1000) + 's'
                 : time < this.hyperReadyAt ? 'HYPER RECHARGE ' + Math.ceil((this.hyperReadyAt - time) / 1000) + 's'
                 : 'HYPER READY [SPACE]';
@@ -1898,7 +1996,7 @@ class GameScene extends Phaser.Scene {
           .setColor(hyperOn ? '#35e0d0' : time < this.hyperReadyAt ? '#555555' : '#58d858');
       }
     }
-    if (skillLevel(this.run, 'shockwave') > 0) {
+    if (!window.IS_TOUCH && skillLevel(this.run, 'shockwave') > 0) {
       const qt = time < this.shockReadyAt
         ? 'SHOCKWAVE ' + Math.ceil((this.shockReadyAt - time) / 1000) + 's'
         : 'SHOCKWAVE READY [Q]';
@@ -1906,7 +2004,7 @@ class GameScene extends Phaser.Scene {
         this.qText.setText(qt).setColor(time < this.shockReadyAt ? '#555555' : '#35e0d0');
       }
     }
-    if (skillLevel(this.run, 'orbital') > 0) {
+    if (!window.IS_TOUCH && skillLevel(this.run, 'orbital') > 0) {
       const ft = time < this.orbReadyAt
         ? 'ORBITAL ' + Math.ceil((this.orbReadyAt - time) / 1000) + 's'
         : 'ORBITAL READY [F]';

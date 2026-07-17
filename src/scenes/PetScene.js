@@ -35,7 +35,7 @@ class PetScene extends Phaser.Scene {
     this.add.text(w - 26, 24, 'X', {
       fontFamily: 'monospace', fontSize: '17px', color: '#e3242b', fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(31);
-    xBtn.on('pointerdown', () => this.close());
+    xBtn.on('pointerup', () => this.close());
 
     this.dynObjs = [];
 

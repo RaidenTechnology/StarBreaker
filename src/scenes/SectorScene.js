@@ -28,7 +28,7 @@ class SectorScene extends Phaser.Scene {
         .setInteractive({ useHandCursor: true });
       card.on('pointerover', () => card.setFillStyle(0x1e1e1e));
       card.on('pointerout', () => card.setFillStyle(0x111111));
-      card.on('pointerdown', () => this.pick(key));
+      card.on('pointerup', () => this.pick(key));
 
       this.add.text(x, y - 55, s.name, {
         fontFamily: 'monospace', fontSize: '16px', color: s.css, fontStyle: 'bold'
