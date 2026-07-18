@@ -1687,6 +1687,9 @@ class GameScene extends Phaser.Scene {
       dmg *= 2;
       b.setScale(1.4);   // crits fly visibly bigger
     }
+    // BULLET MASS skill: bigger rounds (arcade body scales with the sprite)
+    const bMass = 1 + 0.10 * skillLevel(this.run, 'bullet_size');
+    if (bMass > 1) b.setScale(b.scaleX * bMass, b.scaleY * bMass);
     b.dmg = dmg;
     b.playerShot = true;      // enables explosive/poison impact effects
     b.wpnType = wpnType;      // usage mastery XP
@@ -1702,7 +1705,8 @@ class GameScene extends Phaser.Scene {
     // TRIPLE TRIGGER: every equipped weapon fires in parallel, but each on its
     // OWN cooldown — a shotgun never inherits the SMG's fire rate.
     const multishot = hasSkill(this.run, 'multishot');
-    const rateBoost = 1 + 0.10 * draftCount(this.run, 'd_rate');   // RAPID CYCLER
+    const rateBoost = (1 + 0.10 * draftCount(this.run, 'd_rate'))  // RAPID CYCLER
+      * (1 + 0.05 * skillLevel(this.run, 'atk_speed'));            // ATTACK SPEED skill
     const hyperBoost = time < this.hyperUntil ? 1 + this.hyperDmg : 1;
     const shipMult = shipStats(this.run).dmgMult * hyperBoost;
     if (!this.lastShots) this.lastShots = [];
@@ -1797,8 +1801,8 @@ class GameScene extends Phaser.Scene {
     if (!lv || this.gameOver || this.paused) return;
     const now = this.time.now;
     if (now < this.shockReadyAt) { Sfx.denied(); return; }
-    this.shockReadyAt = now + SHOCKWAVE_CD;
-    const dmg = (20 + 40 * lv) * damageMult(this.run);
+    this.shockReadyAt = now + SHOCKWAVE_CD * abilityHaste(this.run);
+    const dmg = (20 + 40 * lv) * damageMult(this.run) * abilityPower(this.run);
 
     const ring = this.add.circle(this.ship.x, this.ship.y, 30)
       .setStrokeStyle(6, 0x35e0d0, 0.9).setDepth(15);
@@ -1829,7 +1833,7 @@ class GameScene extends Phaser.Scene {
     if (!lv || this.gameOver || this.paused) return;
     const now = this.time.now;
     if (now < this.orbReadyAt) { Sfx.denied(); return; }
-    this.orbReadyAt = now + ORBITAL_CD;
+    this.orbReadyAt = now + ORBITAL_CD * abilityHaste(this.run);
 
     let x = tx, y = ty;
     if (x === undefined) {
@@ -1839,7 +1843,7 @@ class GameScene extends Phaser.Scene {
       y = p.worldY;
     }
     const radius = 90 + 15 * lv;
-    const dmg = (60 + 60 * lv) * damageMult(this.run);
+    const dmg = (60 + 60 * lv) * damageMult(this.run) * abilityPower(this.run);
 
     // beam column + impact flash
     const beam = this.add.rectangle(x, y / 2, 26, y, 0xf5c542, 0.85).setDepth(15);
@@ -1910,7 +1914,7 @@ class GameScene extends Phaser.Scene {
     const spec = HYPER_LEVELS[lv - 1];
     this.hyperUntil = now + spec.dur;
     this.hyperDmg = spec.dmg;
-    this.hyperReadyAt = now + spec.dur + HYPER_COOLDOWN;
+    this.hyperReadyAt = now + spec.dur + HYPER_COOLDOWN * abilityHaste(this.run);
     this.popup(this.ship.x, this.ship.y - 44, 'HYPER ASTRONIC', '#35e0d0');
     this.cameras.main.flash(200, 53, 224, 208);
     Sfx.levelup();

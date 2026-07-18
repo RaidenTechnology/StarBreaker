@@ -84,7 +84,17 @@ const SKILLS = [
   { id: 'vs_boss',       tier: 11, col: 0,  name: 'GIANT SLAYER',   desc: '+20% dmg to bosses / lv',     reqBroken: 1200, costs: [30000, 75000, 180000], req: 'turret_amp' },
   { id: 'vs_pirate',     tier: 11, col: 1,  name: 'SHIP HUNTER',    desc: '+20% dmg to pirates / lv',    reqBroken: 1150, costs: [20000, 50000, 120000], req: 'orbital' },
   // tier 12 — capstone
-  { id: 'executioner',   tier: 12, col: 0,  name: 'EXECUTIONER',    desc: 'execute foes under 5/10/20% HP', reqBroken: 1400, costs: [50000, 150000, 400000], req: 'vs_boss' }
+  { id: 'executioner',   tier: 12, col: 0,  name: 'EXECUTIONER',    desc: 'execute foes under 5/10/20% HP', reqBroken: 1400, costs: [50000, 150000, 400000], req: 'vs_boss' },
+  // tier 13 — gunplay tuning
+  { id: 'atk_speed',     tier: 13, col: -1, name: 'ATTACK SPEED',   desc: '+5% fire rate / lv',          reqBroken: 1500, costs: [40000, 90000, 180000, 350000, 600000] },
+  { id: 'ability_haste', tier: 13, col: 0,  name: 'ABILITY HASTE',  desc: '-8% ability cooldown / lv',   reqBroken: 1550, costs: [60000, 140000, 300000], req: 'shockwave' },
+  { id: 'bullet_size',   tier: 13, col: 1,  name: 'BULLET MASS',    desc: '+10% bullet size / lv',       reqBroken: 1500, costs: [40000, 90000, 180000] },
+  // tier 14 — void weapon mastery: LOCKED until the weapon itself is owned
+  { id: 'vw_spear',      tier: 14, col: -1, name: 'SPEAR ATTUNEMENT',  desc: '+15% VOID SPEAR dmg / lv',  reqBroken: 1650, costs: [80000, 180000, 400000], reqVoid: 'spear' },
+  { id: 'ability_power', tier: 14, col: 0,  name: 'ABILITY POWER',     desc: '+15% ability damage / lv',  reqBroken: 1700, costs: [80000, 180000, 400000], req: 'ability_haste' },
+  { id: 'vw_light',      tier: 14, col: 1,  name: 'LIGHT ATTUNEMENT',  desc: '+15% LIGHT WANDERER dmg / lv', reqBroken: 1650, costs: [80000, 180000, 400000], reqVoid: 'light' },
+  // tier 15 — the far end of the tree
+  { id: 'vw_meteor',     tier: 15, col: 0,  name: 'METEOR ATTUNEMENT', desc: '+15% ASTRONOMIC dmg / lv',  reqBroken: 1800, costs: [100000, 220000, 500000], reqVoid: 'meteor' }
 ];
 
 // EXECUTIONER — instant-kill threshold (fraction of max HP) per skill level
@@ -547,7 +557,8 @@ function voidWpnLvPrice(lv) {
 
 function voidWpnDmg(run, key) {
   const s = VOID_WEAPONS[key], lv = voidWpnLevel(run, key);
-  return (s.base + s.perLv * lv) * damageMult(run) * shipStats(run).dmgMult;
+  return (s.base + s.perLv * lv) * damageMult(run) * shipStats(run).dmgMult
+    * (1 + 0.15 * skillLevel(run, 'vw_' + key));    // attunement skill nodes
 }
 
 const VOID_DRAGON_PRICE = 120;                   // pet, VOID credits
@@ -732,8 +743,19 @@ function rollChestLoot(run, r) {
 function skillState(run, s) {
   if (skillLevel(run, s.id) >= skillMaxLevel(s)) return 'unlocked';
   if (s.req && !hasSkill(run, s.req)) return 'locked';
+  // void weapon attunements stay locked until the weapon itself is owned
+  if (s.reqVoid && !voidWpnLevel(run, s.reqVoid)) return 'locked';
   if (run.totalBroken < s.reqBroken) return 'locked';
   return 'available';
+}
+
+// ABILITY HASTE / POWER — cooldown and damage scaling for Q/F/SPACE actives
+function abilityHaste(run) {
+  return Math.max(0.6, 1 - 0.08 * skillLevel(run, 'ability_haste'));
+}
+
+function abilityPower(run) {
+  return 1 + 0.15 * skillLevel(run, 'ability_power');
 }
 
 // ---------- ships ----------

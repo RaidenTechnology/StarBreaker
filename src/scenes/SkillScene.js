@@ -10,7 +10,8 @@ const SKILL_COL_W = 280;          // horizontal distance between columns
 const SKILL_STAGES = [
   { name: 'STAGE I — ROOKIE CIRCUIT',  t0: 0,  t1: 4 },
   { name: 'STAGE II — VETERAN CIRCUIT', t0: 5,  t1: 8 },
-  { name: 'STAGE III — ELITE CIRCUIT',  t0: 9,  t1: 12 }
+  { name: 'STAGE III — ELITE CIRCUIT',  t0: 9,  t1: 12 },
+  { name: 'STAGE IV — VOID CIRCUIT',    t0: 13, t1: 15 }
 ];
 
 // a stage is complete once every skill in it is owned (level 1+)
