@@ -344,6 +344,7 @@ function asteroidsNeeded(lv) {
 function newRun() {
   return {
     credits: 0,
+    voidCredits: 0,            // Guests of the Void event currency
     hp: 100,
     difficulty: 0,             // ascension tier (VERY EASY → … → NIGHTMARE+)
     shipTier: 0,               // rarity tier of the hull
@@ -484,6 +485,26 @@ const FLOOR_EVENTS = [
   { id: 'horde',    name: 'PIRATE HORDE',  css: '#e3242b', desc: 'pirate swarm · x2.5 bounty' },
   { id: 'goldrush', name: 'GOLD RUSH',     css: '#f5c542', desc: 'ALL credits x2' }
 ];
+
+// ---------- Guests of the Void (event) ----------
+// NORMAL+ floors: kills may tear open a rift that spills purple elites.
+// Guests pay VOID credits — the only source besides chests — for the
+// event shop (phase 2: weapons, dragon pet, void turret).
+const VOID_EVENT = {
+  minDiff: 2,          // NORMAL and up
+  chance: 0.03,        // rift roll per kill while no rift is live
+  guests: [10, 15],    // spawn count per rift
+  cooldownMs: 90000    // breather between rifts
+};
+// class shapes multiply the floor's pirate baseline (all guests: x2 hp on top)
+const VOID_GUESTS = {
+  warrior:  { name: 'VOID WARRIOR',  tint: 0xa85cf0, scale: 1.15, hp: 2.0, dmg: 2.0, speed: 150, trapCd: 6000 },
+  assassin: { name: 'VOID ASSASSIN', tint: 0xd070ff, scale: 0.9,  hp: 1.2, dmg: 3.0, speed: 220, orbCd: 7000 },
+  tank:     { name: 'VOID TANK',     tint: 0x6a2a9a, scale: 1.5,  hp: 4.0, dmg: 1.2, speed: 90,  auraR: 170 }
+};
+const VOID_REVIVE_CHANCE = 0.5;                 // once per guest, back at full health
+const VOID_TRAP = { pct: 0.15, rootMs: 5000 };  // snare: %max-hp hit + engine lock
+const VOID_CREDIT_DROP = [3, 6];                // VOID credits per guest kill
 
 // ---------- collections (SkyBlock style milestone counters) ----------
 
@@ -648,6 +669,10 @@ function rollChestDrop(run, boost) {
 
 // One loot roll per chest — bigger rarity index, bigger numbers.
 function rollChestLoot(run, r) {
+  // void-touched runs: a slice of chests pays VOID credits instead
+  if ((run.difficulty || 0) >= VOID_EVENT.minDiff && Math.random() < 0.10) {
+    return { kind: 'void', amount: 2 + r, text: '+VOID ' + (2 + r), css: '#a85cf0' };
+  }
   const pick = Math.floor(Math.random() * 5);
   if (pick === 0) return { kind: 'heal',    amount: 20 + 8 * r, text: 'HP +' + (20 + 8 * r),       css: '#58d858' };
   if (pick === 1) return { kind: 'maxhp',   amount: 4 + 2 * r,  text: 'MAX HP +' + (4 + 2 * r),    css: '#58d858' };

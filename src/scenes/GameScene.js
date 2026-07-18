@@ -89,6 +89,26 @@ class GameScene extends Phaser.Scene {
     this.bossKilled = false;
     this.boss = null;
 
+    // ---------- Guests of the Void (event state) ----------
+    this.voidActive = false;
+    this.voidGuestsLeft = 0;
+    this.voidNextAllowed = 0;
+    this.rootedUntil = 0;        // VOID WARRIOR snare: engines dead, guns hot
+    this.voidHazards = this.physics.add.group();   // traps + assassin marker orbs
+    this.physics.add.overlap(this.ship, this.voidHazards, (s, hz) => this.hitVoidHazard(hz));
+    // runtime textures for the hazards (guest sprites get their art pass later)
+    if (!this.textures.exists('void_trap')) {
+      const vg = this.make.graphics({ add: false });
+      vg.lineStyle(4, 0xa85cf0, 1).strokeCircle(16, 16, 13);
+      vg.fillStyle(0xa85cf0, 0.25).fillCircle(16, 16, 13);
+      vg.generateTexture('void_trap', 32, 32);
+      vg.clear();
+      vg.fillStyle(0x6a2a9a).fillCircle(10, 10, 9);
+      vg.fillStyle(0xd070ff).fillCircle(10, 10, 5);
+      vg.generateTexture('void_orb', 20, 20);
+      vg.destroy();
+    }
+
     // INFERNAL is a pure boss arena: no asteroids, no pirate waves —
     // THE STARBREAKER arrives on its own and summons what it needs
     const infernal = (this.run.difficulty || 0) >= INFERNAL_IDX;
@@ -417,6 +437,16 @@ class GameScene extends Phaser.Scene {
     const ms = shipStats(this.run);
 
     this.creditsText.setText('CR ' + fmtCr(this.run.credits));
+    // VOID credits ride under the credit line once the first guest falls.
+    // (scene restarts destroy the text but keep the reference — recreate when
+    // the old object's scene link is gone, or setText hits a dead canvas)
+    if (!this.voidText || !this.voidText.scene) {
+      this.voidText = this.add.text(this.creditsText.x, this.creditsText.y + 20, '', {
+        fontFamily: 'monospace', fontSize: '14px', color: '#a85cf0', fontStyle: 'bold'
+      }).setDepth(20);
+    }
+    this.voidText.setText((this.run.voidCredits || 0) > 0
+      ? 'VOID ' + fmtCr(this.run.voidCredits) : '');
     const sec = SECTORS[this.run.sector || 'safe'];
     const ev = this.run.floorEvent ? FLOOR_EVENTS.find(e => e.id === this.run.floorEvent) : null;
     this.levelText.setText(diffName(this.run.difficulty || 0)
@@ -683,6 +713,7 @@ class GameScene extends Phaser.Scene {
       a.destroy();
       Sfx.explode();
 
+      this.maybeVoidRift();
       this.checkFloorGate();
       this.updateHud();
     }
@@ -757,6 +788,32 @@ class GameScene extends Phaser.Scene {
   }
 
   killEnemy(e, reward) {
+    // Guests of the Void: 50% to reanimate at full health (once per guest)
+    if (e.isGuest && !e.revived && Math.random() < VOID_REVIVE_CHANCE) {
+      e.revived = true;
+      e.hp = e.maxHp;
+      this.explode(e.x, e.y, 12, [0xa85cf0, 0xd070ff]);
+      this.popup(e.x, e.y - 24, 'REANIMATED', '#a85cf0');
+      Sfx.hit();
+      return;
+    }
+    if (e.isGuest) {
+      // guests pay VOID credits only — regular credits never drop here
+      const vc = Phaser.Math.Between(VOID_CREDIT_DROP[0], VOID_CREDIT_DROP[1]);
+      this.run.voidCredits = (this.run.voidCredits || 0) + vc;
+      this.run.kills = (this.run.kills || 0) + 1;
+      this.addXp(8);
+      this.announceCollections();
+      this.cameras.main.shake(80, 0.003);
+      this.explode(e.x, e.y, 16, [0xa85cf0, 0xd070ff]);
+      this.popup(e.x, e.y, '+' + vc + ' VOID', '#a85cf0');
+      this.maybeDropChest(e.x, e.y, 'enemy');
+      e.destroy();
+      Sfx.explode();
+      this.voidGuestDown();
+      this.updateHud();
+      return;
+    }
     if (this.run.floorEvent === 'horde') reward = Math.round(reward * 2.5);
     this.run.credits += reward;
     this.run.kills = (this.run.kills || 0) + 1;
@@ -768,7 +825,150 @@ class GameScene extends Phaser.Scene {
     this.maybeDropChest(e.x, e.y, 'enemy');
     e.destroy();
     Sfx.explode();
+    this.maybeVoidRift();
     this.updateHud();
+  }
+
+  // ---------- Guests of the Void (event) ----------
+  // NORMAL+ difficulty: any kill may tear a rift open — no rift while a boss
+  // fight or another rift is live, and never inside the cooldown window.
+  maybeVoidRift() {
+    if (this.gameOver || this.voidActive || this.bossActive) return;
+    if ((this.run.difficulty || 0) < VOID_EVENT.minDiff) return;
+    if (this.time.now < this.voidNextAllowed) return;
+    if (Math.random() > VOID_EVENT.chance) return;
+    this.startVoidRift();
+  }
+
+  startVoidRift() {
+    this.voidActive = true;
+    const w = this.scale.width, h = this.scale.height;
+    const x = Phaser.Math.Between(w * 0.3, w * 0.7);
+    const y = Phaser.Math.Between(h * 0.3, h * 0.7);
+
+    // the rift: swirling purple rings around a black core
+    const hole = this.add.container(x, y).setDepth(6);
+    const rings = [];
+    for (let i = 0; i < 3; i++) {
+      const c = this.add.circle(0, 0, 12 + i * 14)
+        .setStrokeStyle(3, i ? 0xa85cf0 : 0xd070ff, 0.9 - i * 0.25);
+      rings.push(c);
+      hole.add(c);
+    }
+    hole.add(this.add.circle(0, 0, 10, 0x000000, 1));
+    hole.setScale(0);
+    this.tweens.add({ targets: hole, scale: 1, duration: 500, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: rings, angle: 360, duration: 2400, repeat: -1 });
+    this.cameras.main.shake(250, 0.004);
+    this.cameras.main.flash(300, 100, 40, 160);
+    Sfx.explode();
+
+    const t = this.add.text(w / 2, h * 0.22, 'GUESTS OF THE VOID', {
+      fontFamily: 'monospace', fontSize: '30px', color: '#a85cf0', fontStyle: 'bold'
+    }).setOrigin(0.5).setDepth(25);
+    this.tweens.add({ targets: t, alpha: 0, delay: 1400, duration: 900, onComplete: () => t.destroy() });
+
+    // guests leap out one by one, then the rift collapses behind them.
+    // first three are one of each class, the rest roll random.
+    const n = Phaser.Math.Between(VOID_EVENT.guests[0], VOID_EVENT.guests[1]);
+    this.voidGuestsLeft = n;
+    const keys = Object.keys(VOID_GUESTS);
+    for (let i = 0; i < n; i++) {
+      this.time.delayedCall(500 + i * 180, () => {
+        if (this.gameOver) { this.voidGuestsLeft--; return; }
+        this.spawnVoidGuest(keys[i < keys.length ? i : Math.floor(Math.random() * keys.length)], x, y);
+      });
+    }
+    this.time.delayedCall(500 + n * 180 + 400, () => {
+      this.tweens.add({
+        targets: hole, scale: 0, duration: 400, ease: 'Back.easeIn',
+        onComplete: () => hole.destroy()
+      });
+    });
+  }
+
+  spawnVoidGuest(cls, x, y) {
+    const g = VOID_GUESTS[cls];
+    const lv = this.run.level, d = this.run.difficulty || 0;
+    const e = this.enemies.create(x, y, 'enemy').setDepth(4);
+    e.kind = 'void';
+    e.voidClass = cls;
+    e.isGuest = true;
+    e.setTint(g.tint);
+    // always hp-based: x2 the floor's pirate baseline, then the class shape
+    const base = Math.max(2, Math.round(lv * 0.8
+      * SECTORS[this.run.sector || 'safe'].hpMult * diffStats(d).hp));
+    e.hp = Math.max(2, Math.round(base * 2 * g.hp));
+    if (d >= BRUTAL_DIFF) {
+      e.hp = Math.max(2, Math.min(e.hp, Math.round(this.estimateDps() * 3)));
+    }
+    e.maxHp = e.hp;
+    e.dmgX = g.dmg;   // crash() reads this for both contact hits and lasers
+    e.nextShot = this.time.now + Phaser.Math.Between(1400, 2400);
+    e.nextAbility = this.time.now + Phaser.Math.Between(2000, 4000);
+    // leap out of the rift
+    const la = Math.random() * Math.PI * 2, lr = Phaser.Math.Between(60, 150);
+    e.setScale(0.1);
+    this.tweens.add({ targets: e, scale: g.scale, duration: 350, ease: 'Back.easeOut' });
+    this.tweens.add({
+      targets: e, x: x + Math.cos(la) * lr, y: y + Math.sin(la) * lr,
+      duration: 350, ease: 'Cubic.easeOut'
+    });
+  }
+
+  hitVoidHazard(hz) {
+    if (!hz.active || this.gameOver) return;
+    if (hz.hazType === 'trap') {
+      hz.destroy();
+      if (this.time.now < this.invulnUntil || this.time.now < this.hyperUntil) return;
+      // snare: %max-hp chunk + engines locked (guns still fire). Never lethal —
+      // the trap cripples, the guests do the killing.
+      const maxHp = shipStats(this.run).maxHp;
+      const dmg = Math.max(1, Math.round(maxHp * VOID_TRAP.pct));
+      this.run.hp = Math.max(1, this.run.hp - dmg);
+      this.rootedUntil = this.time.now + VOID_TRAP.rootMs;
+      this.popup(this.ship.x, this.ship.y - 30, 'TRAPPED! -' + dmg, '#a85cf0');
+      const ring = this.add.circle(this.ship.x, this.ship.y, 24)
+        .setStrokeStyle(3, 0xa85cf0, 0.9).setDepth(7);
+      const follow = this.time.addEvent({
+        delay: 50, loop: true,
+        callback: () => ring.setPosition(this.ship.x, this.ship.y)
+      });
+      this.time.delayedCall(VOID_TRAP.rootMs, () => { follow.remove(); ring.destroy(); });
+      this.cameras.main.shake(150, 0.006);
+      Sfx.hit();
+      this.updateHud();
+    } else {
+      // assassin marker orb: touch it and the assassin blinks in for the pounce.
+      // the lunge window doubles its contact damage — dodge or eat the crit.
+      const owner = hz.owner;
+      hz.destroy();
+      if (owner && owner.active) {
+        const g = VOID_GUESTS.assassin;
+        this.explode(owner.x, owner.y, 8, [0xd070ff, 0xa85cf0]);
+        const oa = Math.random() * Math.PI * 2;
+        owner.setPosition(this.ship.x + Math.cos(oa) * 40, this.ship.y + Math.sin(oa) * 40);
+        this.explode(owner.x, owner.y, 8, [0xd070ff, 0xa85cf0]);
+        owner.dashUntil = this.time.now + 500;
+        owner.dmgX = g.dmg * 2;
+        this.time.delayedCall(700, () => { if (owner.active) owner.dmgX = g.dmg; });
+        this.popup(owner.x, owner.y - 24, 'MARKED', '#d070ff');
+        Sfx.hit();
+      }
+    }
+  }
+
+  voidGuestDown() {
+    this.voidGuestsLeft = Math.max(0, this.voidGuestsLeft - 1);
+    if (this.voidGuestsLeft === 0 && this.voidActive) {
+      this.voidActive = false;
+      this.voidNextAllowed = this.time.now + VOID_EVENT.cooldownMs;
+      const t = this.add.text(this.scale.width / 2, this.scale.height * 0.22,
+        'THE VOID RECEDES', {
+          fontFamily: 'monospace', fontSize: '22px', color: '#a85cf0', fontStyle: 'bold'
+        }).setOrigin(0.5).setDepth(25);
+      this.tweens.add({ targets: t, alpha: 0, delay: 1200, duration: 800, onComplete: () => t.destroy() });
+    }
   }
 
   hitEnemy(bullet, e) {
@@ -1785,6 +1985,8 @@ class GameScene extends Phaser.Scene {
       else this.run.credits += loot.amount * 25;   // capped → pays credits instead
     } else if (loot.kind === 'defense') {
       this.run.defense = Math.min(60, (this.run.defense || 0) + loot.amount);
+    } else if (loot.kind === 'void') {
+      this.run.voidCredits = (this.run.voidCredits || 0) + loot.amount;
     } else if (loot.kind === 'dmg') {
       if ((this.run.dmgBonus || 0) < 1) {
         this.run.dmgBonus = Math.min(1, (this.run.dmgBonus || 0) + loot.amount / 100);
@@ -1887,6 +2089,8 @@ class GameScene extends Phaser.Scene {
         this.joyBase.x + (d ? (dx / d) * k : 0),
         this.joyBase.y + (d ? (dy / d) * k : 0));
     }
+    // VOID WARRIOR snare: engines dead, guns hot
+    if (time < this.rootedUntil) { mvx = 0; mvy = 0; moving = false; }
     this.ship.setVelocity(mvx * speed, mvy * speed);
     this.ship.body.velocity.normalize().scale(speed * (moving ? 1 : 0));
 
@@ -2056,6 +2260,52 @@ class GameScene extends Phaser.Scene {
           e.nextShot = time + 350;   // opens fire right after the blink
         }
       }
+      // GUESTS OF THE VOID: purple elites with class abilities
+      if (e.kind === 'void') {
+        const g = VOID_GUESTS[e.voidClass];
+        spd = g.speed;
+        if (e.voidClass === 'assassin' && time < (e.dashUntil || 0)) spd = 520;
+        if (time > (e.nextAbility || 0)) {
+          if (e.voidClass === 'warrior'
+              && Phaser.Math.Distance.Between(e.x, e.y, this.ship.x, this.ship.y) < 300) {
+            // hurl a snare trap at the ship's current spot
+            e.nextAbility = time + g.trapCd;
+            const tr = this.voidHazards.create(e.x, e.y, 'void_trap').setDepth(3);
+            tr.hazType = 'trap';
+            const ta = Phaser.Math.Angle.Between(e.x, e.y, this.ship.x, this.ship.y);
+            this.physics.velocityFromRotation(ta, 340, tr.body.velocity);
+            this.time.delayedCall(600, () => { if (tr.active) tr.body.setVelocity(0, 0); });
+            this.time.delayedCall(6000, () => { if (tr.active) tr.destroy(); });
+          } else if (e.voidClass === 'assassin') {
+            // marker orb: touch it and the assassin blinks in for the kill
+            e.nextAbility = time + g.orbCd;
+            const ob = this.voidHazards.create(e.x, e.y, 'void_orb').setDepth(3);
+            ob.hazType = 'orb';
+            ob.owner = e;
+            this.physics.velocityFromRotation(ang, 300, ob.body.velocity);
+            this.time.delayedCall(3000, () => { if (ob.active) ob.destroy(); });
+          } else if (e.voidClass === 'tank') {
+            // dark blessing: nearby mobs gain +50% health — once each, EVER
+            // (voidBuffed flag caps the aura no matter how many tanks stack)
+            e.nextAbility = time + 1000;
+            this.enemies.getChildren().forEach(o => {
+              if (!o.active || o === e || o.isBoss || o.voidBuffed) return;
+              if (Phaser.Math.Distance.Between(e.x, e.y, o.x, o.y) > g.auraR) return;
+              o.voidBuffed = true;
+              if (o.hitBased) {
+                o.hitsLeft = Math.ceil(o.hitsLeft * 1.5);
+                o.maxHits = Math.ceil((o.maxHits || o.hitsLeft) * 1.5);
+              } else {
+                o.hp = Math.round(o.hp * 1.5);
+                o.maxHp = Math.round((o.maxHp || o.hp) * 1.5);
+              }
+              this.popup(o.x, o.y - 18, '+50% HP', '#a85cf0');
+            });
+          } else {
+            e.nextAbility = time + 1500;   // warrior out of range: retry soon
+          }
+        }
+      }
       // FROST TURRET aura slows anything inside its ring
       for (const dp of this.deployed) {
         if (dp.key === 'frost'
@@ -2122,6 +2372,15 @@ class GameScene extends Phaser.Scene {
             this.physics.velocityFromRotation(ba, 420, b.body.velocity);
             this.time.delayedCall(2200, () => { if (b.active) b.destroy(); });
           }
+        } else if (e.kind === 'void') {
+          // void lasers: fewer, heavier, purple — dmgX rides on the bullet
+          e.nextShot = time + Phaser.Math.Between(1800, 2600);
+          const b = this.enemyBullets.create(
+            e.x + Math.cos(ang) * 22, e.y + Math.sin(ang) * 22, 'b_railgun');
+          b.setTint(0xa85cf0).setRotation(ang).setDepth(4);
+          b.dmgX = e.dmgX;
+          this.physics.velocityFromRotation(ang, 380, b.body.velocity);
+          this.time.delayedCall(2400, () => { if (b.active) b.destroy(); });
         } else if (e.kind !== 'interceptor') {
           e.nextShot = time + (armored
             ? Phaser.Math.Between(1000, 1800) : Phaser.Math.Between(1400, 2400));
