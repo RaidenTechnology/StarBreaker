@@ -13,7 +13,10 @@ class BootScene extends Phaser.Scene {
     const fill = this.add.rectangle(cx - barW / 2, cy, 0, barH, 0xe3242b).setOrigin(0, 0.5);
     this.load.on('progress', v => { fill.width = barW * v; });
 
-    // this.load.image('...', 'assets/...');  ← real asset files go here
+    // Guests of the Void art (AI-generated, black bg — rendered with SCREEN
+    // blending so the black melts into space). First real asset files!
+    this.load.image('void_dragon_art', 'assets/void/dragon.png');
+    this.load.image('void_guest_art', 'assets/void/guest.png');
   }
 
   create() {

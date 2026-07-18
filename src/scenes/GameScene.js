@@ -899,7 +899,15 @@ class GameScene extends Phaser.Scene {
   spawnVoidGuest(cls, x, y) {
     const g = VOID_GUESTS[cls];
     const lv = this.run.level, d = this.run.difficulty || 0;
-    const e = this.enemies.create(x, y, 'enemy').setDepth(4);
+    // AI art rides SCREEN blending (black bg melts into space); the art faces
+    // UP, the game aims RIGHT — artRot compensates in the AI loop
+    const art = this.textures.exists('void_guest_art');
+    const e = this.enemies.create(x, y, art ? 'void_guest_art' : 'enemy').setDepth(4);
+    if (art) {
+      e.setBlendMode(Phaser.BlendModes.SCREEN);
+      e.artRot = Math.PI / 2;
+      e.artScale = 0.09;
+    }
     e.kind = 'void';
     e.voidClass = cls;
     e.isGuest = true;
@@ -917,8 +925,9 @@ class GameScene extends Phaser.Scene {
     e.nextAbility = this.time.now + Phaser.Math.Between(2000, 4000);
     // leap out of the rift
     const la = Math.random() * Math.PI * 2, lr = Phaser.Math.Between(60, 150);
-    e.setScale(0.1);
-    this.tweens.add({ targets: e, scale: g.scale, duration: 350, ease: 'Back.easeOut' });
+    const finalScale = g.scale * (e.artScale || 1);
+    e.setScale(finalScale * 0.1);
+    this.tweens.add({ targets: e, scale: finalScale, duration: 350, ease: 'Back.easeOut' });
     this.tweens.add({
       targets: e, x: x + Math.cos(la) * lr, y: y + Math.sin(la) * lr,
       duration: 350, ease: 'Cubic.easeOut'
@@ -1147,7 +1156,10 @@ class GameScene extends Phaser.Scene {
     dmg *= targetMult(this.run, e.isBoss ? 'boss' : 'pirate');
     e.setTintFill(0xffffff);
     this.time.delayedCall(50, () => {
-      if (e.active) { e.clearTint(); if (e.hitBased) e.setTint(0xffd0d0); }
+      if (!e.active) return;
+      e.clearTint();
+      if (e.hitBased) e.setTint(0xffd0d0);
+      if (e.isGuest) e.setTint(VOID_GUESTS[e.voidClass].tint);  // keep class colors
     });
 
     if (e.isBoss) {
@@ -1968,8 +1980,17 @@ class GameScene extends Phaser.Scene {
     if (!this.petType) return;
 
     const spec = PETS[this.petType];
-    this.petSprite = this.add.image(this.ship.x - 30, this.ship.y - 20, 'pet_' + this.petType)
-      .setTint(spec.color).setDepth(6);
+    // VOID DRAGON flies with its real AI art: SCREEN blend melts the black bg,
+    // no tint (the art carries its own colors), art faces up → rotation offset
+    const dragonArt = this.petType === 'dragon' && this.textures.exists('void_dragon_art');
+    this.petSprite = this.add.image(this.ship.x - 30, this.ship.y - 20,
+      dragonArt ? 'void_dragon_art' : 'pet_' + this.petType).setDepth(6);
+    if (dragonArt) {
+      this.petSprite.setBlendMode(Phaser.BlendModes.SCREEN).setScale(0.09);
+      this.petSprite.rotOffset = Math.PI / 2;
+    } else {
+      this.petSprite.setTint(spec.color);
+    }
     this.petNextAct = 0;   // next shot / heal timestamp
   }
 
@@ -2075,7 +2096,7 @@ class GameScene extends Phaser.Scene {
                     * (1 + 0.3 * draftCount(this.run, 'd_pets'));
     pet.x += Math.cos(ang) * spd * dt;
     pet.y += Math.sin(ang) * spd * dt;
-    pet.setRotation(ang);
+    pet.setRotation(ang + (pet.rotOffset || 0));
   }
 
   petFire(target) {
@@ -2420,7 +2441,7 @@ class GameScene extends Phaser.Scene {
         if (!e.active) return;
       }
       const ang = Phaser.Math.Angle.Between(e.x, e.y, this.ship.x, this.ship.y);
-      e.rotation = ang;
+      e.rotation = ang + (e.artRot || 0);   // AI art faces up, not right
       let spd = e.isBoss ? 55 + this.run.level * 2
                 : Math.min(70 + this.run.level * 6, armored ? 210 : 160);
       // INTERCEPTOR: kamikaze lunges — bursts of extreme speed, no guns

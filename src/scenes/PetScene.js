@@ -108,7 +108,12 @@ class PetScene extends Phaser.Scene {
         .setInteractive({ useHandCursor: true }));
       card.on('pointerdown', () => this.pick(key));
 
-      D(this.add.image(x, y - 60, 'pet_' + key).setTint(p.color).setScale(2.6));
+      // dragon card shows its real AI art (own colors, no tint)
+      if (key === 'dragon' && this.textures.exists('void_dragon_art')) {
+        D(this.add.image(x, y - 60, 'void_dragon_art').setScale(0.13));
+      } else {
+        D(this.add.image(x, y - 60, 'pet_' + key).setTint(p.color).setScale(2.6));
+      }
       D(this.add.text(x, y - 24, p.name + (owned ? '  LV' + lv : ''), {
         fontFamily: 'monospace', fontSize: '13px', color: css, fontStyle: 'bold'
       }).setOrigin(0.5));
