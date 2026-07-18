@@ -264,7 +264,7 @@ const INFERNAL_IDX = DIFFICULTIES.length - 1;
 const BRUTAL_DIFF = 4;
 
 function diffStats(d) {
-  const brutal = d >= BRUTAL_DIFF ? 10 : 1;
+  const brutal = d >= BRUTAL_DIFF ? 10 * Math.pow(1.5, d - BRUTAL_DIFF) : 1;
   return {
     hp: (d === 0 ? 0.6 : 0.6 * Math.pow(3, d)) * brutal,
     dmg: (d === 0 ? 0.6 : 0.6 * Math.pow(2.25, d)) * brutal,

@@ -102,7 +102,7 @@ class GameScene extends Phaser.Scene {
     this.time.addEvent({
       delay: 900, loop: true,
       callback: () => {
-        if (!this.gameOver && !infernal && this.asteroids.countActive(true) < 4 + this.run.level) {
+        if (!this.gameOver && !infernal && this.asteroids.countActive(true) < 4 + this.run.level + 2 * Math.max(0, this.run.difficulty - 3)) {
           this.spawnAsteroid();
         }
       }
@@ -600,12 +600,18 @@ class GameScene extends Phaser.Scene {
       a.volatile = true;
       a.setTint(0xff7733);
     }
-
+    
     const tx = Phaser.Math.Between(w * 0.2, w * 0.8);
     const ty = Phaser.Math.Between(h * 0.2, h * 0.8);
     const ang = Phaser.Math.Angle.Between(x, y, tx, ty);
     // NIGHTMARE+: rocks scream across the screen
     const spdMult = d >= 5 ? 2.5 : 1;
+    if (Math.random() < 0.05) {
+     a.golden = true;
+     a.volatile = false;      // altın kaya patlayıcı olamaz
+     a.hp *= 3;
+     a.setTint(0xf5c542);
+}
     const speed = Math.min(420 * spdMult,
       (Phaser.Math.Between(40, 80) + lv * 10 + Math.pow(Math.max(0, lv - 4), 1.5) * 6) * spdMult);
     this.physics.velocityFromRotation(ang, speed, a.body.velocity);
@@ -646,7 +652,7 @@ class GameScene extends Phaser.Scene {
 
     if (a.hp <= 0) {
       const evMult = this.run.floorEvent === 'meteor' ? 2 : 1;
-      const reward = Math.round(a.reward * creditMult(this.run) * evMult);
+      const reward = Math.round(a.reward * creditMult(this.run) * evMult * (a.golden ? 5 : 1));
       this.run.credits += reward;
       this.run.broken++;
       this.run.totalBroken++;
@@ -656,6 +662,11 @@ class GameScene extends Phaser.Scene {
       this.cameras.main.shake(60, 0.002);
       this.explode(a.x, a.y, Math.round(10 + a.scale * 10), [0x9a9a9a, 0xf2f2f2]);
       this.popup(a.x, a.y, '+' + reward, '#f5c542');
+      if (a.golden) {
+      this.popup(a.x, a.y - 16, 'GOLD VEIN!', '#f5c542');
+      this.explode(a.x, a.y, 18, [0xf5c542, 0xfff0a0]);
+      this.spawnChest(a.x, a.y, 2);
+}
       this.maybeDropChest(a.x, a.y, 'asteroid');
       // VOLATILE rocks (NIGHTMARE+) burst into a ring of hostile shards
       if (a.volatile) {
