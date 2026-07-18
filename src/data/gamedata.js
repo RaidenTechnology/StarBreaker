@@ -153,7 +153,10 @@ const PETS = {
   repair:    { name: 'REPAIR-BOT',    price: 20000,  color: 0x4a9df8, desc: 'docked · heals hull' },
   sniper:    { name: 'SNIPER-BOT',    price: 150000, color: 0xf5c542, desc: 'long-range heavy shots' },
   bomber:    { name: 'BOMBER-BOT',    price: 120000, color: 0xa85cf0, desc: 'explosive charges (AoE)' },
-  guard:     { name: 'GUARD-BOT',     price: 80000,  color: 0x35e0d0, desc: 'docked · shield pulses' }
+  guard:     { name: 'GUARD-BOT',     price: 80000,  color: 0x35e0d0, desc: 'docked · shield pulses' },
+  // event pet — sold in the void bazaar for VOID credits, never in the Pet Bay
+  dragon:    { name: 'VOID DRAGON',   price: 0, voidOnly: true, color: 0xa85cf0,
+               desc: 'rapid volleys at 2x your fire rate · rends void guests' }
 };
 
 // pet levels: bought in the Pet Bay — faster, harder-hitting, better healing
@@ -169,7 +172,10 @@ function petLvPrice(lv) {
 const DEPLOYABLES = {
   cannon: { name: 'CANNON TURRET', price: 60000, color: 0xe3242b, desc: 'locks onto pirates and fires' },
   frost:  { name: 'FROST TURRET',  price: 80000, color: 0x4a9df8, desc: 'slows enemies around it' },
-  mender: { name: 'MENDER TURRET', price: 70000, color: 0x58d858, desc: 'heals you while you stay near' }
+  mender: { name: 'MENDER TURRET', price: 70000, color: 0x58d858, desc: 'heals you while you stay near' },
+  // event deployable — void bazaar exclusive (VOID credits)
+  voidspin: { name: 'VOID TRIGGER', price: 0, voidOnly: true, color: 0xa85cf0,
+              desc: 'every 5s: spins a full-circle rapid volley' }
 };
 
 function depLevel(run, key) {
@@ -345,6 +351,7 @@ function newRun() {
   return {
     credits: 0,
     voidCredits: 0,            // Guests of the Void event currency
+    voidWeapons: {},           // void bazaar armaments: key → level
     hp: 100,
     difficulty: 0,             // ascension tier (VERY EASY → … → NIGHTMARE+)
     shipTier: 0,               // rarity tier of the hull
@@ -505,6 +512,46 @@ const VOID_GUESTS = {
 const VOID_REVIVE_CHANCE = 0.5;                 // once per guest, back at full health
 const VOID_TRAP = { pct: 0.15, rootMs: 5000 };  // snare: %max-hp hit + engine lock
 const VOID_CREDIT_DROP = [3, 6];                // VOID credits per guest kill
+
+// ---------- void bazaar ([V]) — everything here costs VOID credits ----------
+const VOID_EXCHANGE = { vc: 10, cr: 25000 };    // credit exchange rate
+
+// Void weapons: auto-casting armaments that ride ALONGSIDE the slot weapons —
+// bought and leveled with VOID credits only. POWER = level x100; at POWER 2000
+// (LV20) the weapon EVOLVES into its final form. They out-damage slot weapons
+// on purpose: this is the event's endgame chase gear.
+const VOID_WEAPONS = {
+  spear:  { name: 'VOID SPEAR', evoName: 'VOID SOVEREIGN', price: 40, color: 0xa85cf0,
+            cd: 2000, arc: 120, evoArc: 360, range: 240, base: 14, perLv: 7,
+            desc: '120° cone slash every 2s\nEVO: full-circle sweep' },
+  light:  { name: 'LIGHT WANDERER', evoName: 'LIGHT MONARCH', price: 60, color: 0xfff0a0,
+            cd: 1000, arc: 100, evoArc: 360, range: 300, base: 10, perLv: 5, waves: 4,
+            desc: '4 light waves / second\nEVO: every 5th volley rings 360°' },
+  meteor: { name: 'ASTRONOMIC WANDERER', evoName: 'ASTRONOMIC HUNTER', price: 80, color: 0xff8830,
+            cd: 1000, delay: 2000, radius: 90, evoRadius: 120, base: 20, perLv: 9,
+            desc: 'meteor strikes + radiation melt\nEVO: twin meteors, bigger' }
+};
+const VOID_EVO_POWER = 2000;
+
+function voidWpnLevel(run, key) {
+  return (run.voidWeapons || {})[key] || 0;      // 0 = not owned
+}
+
+function voidWpnPower(lv) {
+  return lv * 100;
+}
+
+function voidWpnLvPrice(lv) {
+  return 5 + 3 * lv;                             // VOID credits per level
+}
+
+function voidWpnDmg(run, key) {
+  const s = VOID_WEAPONS[key], lv = voidWpnLevel(run, key);
+  return (s.base + s.perLv * lv) * damageMult(run) * shipStats(run).dmgMult;
+}
+
+const VOID_DRAGON_PRICE = 120;                   // pet, VOID credits
+const VOID_TURRET_PRICE = 100;                   // deployable, VOID credits
 
 // ---------- collections (SkyBlock style milestone counters) ----------
 

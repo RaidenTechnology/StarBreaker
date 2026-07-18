@@ -51,8 +51,8 @@ const config = {
     }
   },
   scene: [BootScene, MenuScene, GameScene, ShopScene, SkillScene, PetScene,
-          DraftScene, SectorScene, CollectionScene, TurretScene, SettingsScene,
-          EndScene, EndingScene]
+          DraftScene, SectorScene, CollectionScene, TurretScene, VoidShopScene,
+          SettingsScene, EndScene, EndingScene]
 };
 
 const game = new Phaser.Game(config);

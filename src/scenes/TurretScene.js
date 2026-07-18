@@ -95,7 +95,10 @@ class TurretScene extends Phaser.Scene {
 
     // row was authored for 960 wide — center it on wider (mobile) screens
     const ox = Math.round((this.scale.width - 960) / 2);
-    Object.keys(DEPLOYABLES).forEach((key, i) => {
+    // void-only deployables hide until bought in the void bazaar [V]
+    Object.keys(DEPLOYABLES).filter(k =>
+      !DEPLOYABLES[k].voidOnly || this.run.ownedDeps.includes(k)
+    ).forEach((key, i) => {
       const spec = DEPLOYABLES[key];
       const x = ox + 190 + i * 290, y = 280;
       const owned = this.run.ownedDeps.includes(key);

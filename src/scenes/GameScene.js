@@ -119,6 +119,14 @@ class GameScene extends Phaser.Scene {
         if (!this.gameOver && !this.bossActive && !this.bossKilled) this.spawnBoss(false, true);
       });
     }
+    // THE VOID PATRON guards NIGHTMARE floor 15 — it shows up the moment you
+    // arrive, with an entourage pouring out behind it
+    if (!infernal && (this.run.difficulty || 0) === 5 && this.run.level === 15
+        && !this.bossKilled) {
+      this.time.delayedCall(1200, () => {
+        if (!this.gameOver && !this.bossActive) this.spawnVoidBoss();
+      });
+    }
     this.time.addEvent({
       delay: 900, loop: true,
       callback: () => {
@@ -163,6 +171,7 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-Y', () => this.openOverlay('Turrets'));
     this.input.keyboard.on('keydown-Q', () => this.castShockwave());
     this.input.keyboard.on('keydown-F', () => this.castOrbital());
+    this.input.keyboard.on('keydown-V', () => this.openOverlay('VoidShop'));
 
     if (window.IS_TOUCH) this.setupTouchControls();
     this.buildHud();
@@ -958,6 +967,154 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // ---------- void weapons (bazaar gear: auto-casting armaments) ----------
+
+  updateVoidWeapons(time) {
+    const vw = this.run.voidWeapons;
+    if (!vw || this.gameOver) return;
+    const p = this.input.activePointer;
+    const aim = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, p.worldX, p.worldY);
+
+    // VOID SPEAR → VOID SOVEREIGN: cone slash toward the cursor
+    if (vw.spear && time > (this.nextSpear || 0)) {
+      const s = VOID_WEAPONS.spear;
+      this.nextSpear = time + s.cd;
+      const evolved = voidWpnPower(vw.spear) >= VOID_EVO_POWER;
+      const arc = (evolved ? s.evoArc : s.arc) * Math.PI / 180;
+      this.coneBlast(this.ship.x, this.ship.y, aim, arc, s.range,
+        voidWpnDmg(this.run, 'spear'), s.color);
+    }
+
+    // LIGHT WANDERER → LIGHT MONARCH: staggered light waves; the evolved form
+    // turns every 5th volley into a full 360° ring
+    if (vw.light && time > (this.nextLight || 0)) {
+      const s = VOID_WEAPONS.light;
+      this.nextLight = time + s.cd;
+      const evolved = voidWpnPower(vw.light) >= VOID_EVO_POWER;
+      this.lightVolleys = (this.lightVolleys || 0) + 1;
+      const ring = evolved && this.lightVolleys % 5 === 0;
+      const arc = (ring ? s.evoArc : s.arc) * Math.PI / 180;
+      const dmg = voidWpnDmg(this.run, 'light') / s.waves;
+      for (let i = 0; i < s.waves; i++) {
+        this.time.delayedCall(i * 120, () => {
+          if (this.gameOver) return;
+          this.coneBlast(this.ship.x, this.ship.y, aim, arc,
+            s.range * (0.7 + 0.1 * i), dmg, s.color);
+        });
+      }
+    }
+
+    // ASTRONOMIC WANDERER → HUNTER: meteors mark their landing zone in purple,
+    // fall for 2s, then blast + irradiate. Evolved: twin strikes, bigger rock.
+    if (vw.meteor && time > (this.nextMeteor || 0)) {
+      const s = VOID_WEAPONS.meteor;
+      this.nextMeteor = time + s.cd;
+      const evolved = voidWpnPower(vw.meteor) >= VOID_EVO_POWER;
+      for (let i = 0; i < (evolved ? 2 : 1); i++) this.callMeteor(evolved);
+    }
+  }
+
+  // shared cone/circle AoE with a fading slice flash — arc >= 2π means a ring
+  coneBlast(x, y, aim, arc, range, dmg, color) {
+    const g = this.add.graphics().setDepth(5);
+    g.fillStyle(color, 0.20);
+    g.slice(x, y, range, aim - arc / 2, aim + arc / 2);
+    g.fillPath();
+    g.lineStyle(2, color, 0.8);
+    g.slice(x, y, range, aim - arc / 2, aim + arc / 2);
+    g.strokePath();
+    this.tweens.add({ targets: g, alpha: 0, duration: 300, onComplete: () => g.destroy() });
+    const inside = o => {
+      if (!o.active) return false;
+      if (Phaser.Math.Distance.Between(x, y, o.x, o.y) > range) return false;
+      if (arc >= Math.PI * 2 - 0.01) return true;
+      const da = Phaser.Math.Angle.Wrap(Phaser.Math.Angle.Between(x, y, o.x, o.y) - aim);
+      return Math.abs(da) <= arc / 2;
+    };
+    this.asteroids.getChildren().slice().forEach(a => { if (inside(a)) this.damageAsteroid(a, dmg); });
+    this.enemies.getChildren().slice().forEach(e => { if (inside(e)) this.damageEnemy(e, dmg); });
+  }
+
+  callMeteor(evolved) {
+    const s = VOID_WEAPONS.meteor;
+    const w = this.scale.width, h = this.scale.height;
+    // aim near a random live target when there is one, else anywhere
+    const pool = this.enemies.getChildren().filter(o => o.active)
+      .concat(this.asteroids.getChildren().filter(o => o.active));
+    const t = pool.length ? Phaser.Utils.Array.GetRandom(pool) : null;
+    const x = Phaser.Math.Clamp((t ? t.x : Phaser.Math.Between(60, w - 60))
+      + Phaser.Math.Between(-40, 40), 30, w - 30);
+    const y = Phaser.Math.Clamp((t ? t.y : Phaser.Math.Between(60, h - 60))
+      + Phaser.Math.Between(-40, 40), 30, h - 30);
+    const radius = evolved ? s.evoRadius : s.radius;
+
+    const zone = this.add.circle(x, y, radius).setStrokeStyle(2, 0xa85cf0, 0.9).setDepth(2);
+    const fill = this.add.circle(x, y, radius, 0xa85cf0, 0.12).setDepth(2);
+    this.tweens.add({ targets: zone, alpha: { from: 0.4, to: 1 }, duration: 400, yoyo: true, repeat: 2 });
+    const rock = this.add.image(x - 260, y - 340, 'asteroid')
+      .setTint(0xff8830).setScale(evolved ? 1.1 : 0.8).setDepth(8);
+    this.tweens.add({ targets: rock, x, y, angle: 260, duration: s.delay, ease: 'Quad.easeIn' });
+
+    this.time.delayedCall(s.delay, () => {
+      zone.destroy(); fill.destroy(); rock.destroy();
+      if (this.gameOver) return;
+      this.explode(x, y, 24, [0xff8830, 0xa85cf0, 0xf5c542]);
+      this.cameras.main.shake(120, 0.004);
+      const dmg = voidWpnDmg(this.run, 'meteor');
+      this.asteroids.getChildren().slice().forEach(a => {
+        if (a.active && Phaser.Math.Distance.Between(x, y, a.x, a.y) < radius) this.damageAsteroid(a, dmg);
+      });
+      this.enemies.getChildren().slice().forEach(e => {
+        if (!e.active || Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius) return;
+        this.damageEnemy(e, dmg);
+        // radiation: melts up to 30% of max health over the next seconds.
+        // hit-armored and bosses are immune (hits ignore damage, shields melt weird)
+        if (e.active && !e.isBoss && !e.hitBased && e.radLeft === undefined) {
+          e.radLeft = Math.round((e.maxHp || e.hp) * 0.30);
+        }
+      });
+      Sfx.explode();
+    });
+  }
+
+  nearestGuest(x, y) {
+    let best = null, bestD = Infinity;
+    this.enemies.getChildren().forEach(o => {
+      if (!o.active || !o.isGuest) return;
+      const d = Phaser.Math.Distance.Between(x, y, o.x, o.y);
+      if (d < bestD) { bestD = d; best = o; }
+    });
+    return best;
+  }
+
+  // THE VOID PATRON: guardian-framed spawn, reskinned after it materializes.
+  // Deliberately NOT a mega — mega kills trigger ascension, and this is floor 15.
+  spawnVoidBoss() {
+    this.spawnBoss(false, false);
+    this.time.delayedCall(2400, () => {
+      const b = this.boss;
+      if (!b || !b.active) return;
+      b.voidBoss = true;
+      b.setTint(0xa85cf0);
+      b.hp = Math.round(b.hp * 6);        // "kat kat" beyond a dreadnought
+      b.maxHp = b.hp;
+      b.shieldMax = Math.round(b.maxHp * 0.3);
+      b.shieldHp = b.shieldMax;
+      this.bossLabel.setText('THE VOID PATRON — MASTER OF THE RIFT');
+      this.popup(b.x, b.y - 60, 'THE VOID PATRON', '#a85cf0');
+      this.cameras.main.flash(300, 100, 40, 160);
+      // the entourage arrives with the master
+      const ks = Object.keys(VOID_GUESTS);
+      for (let i = 0; i < 5; i++) {
+        this.time.delayedCall(300 + i * 250, () => {
+          if (!this.gameOver && b.active) {
+            this.spawnVoidGuest(ks[i % ks.length], b.x, b.y);
+          }
+        });
+      }
+    });
+  }
+
   voidGuestDown() {
     this.voidGuestsLeft = Math.max(0, this.voidGuestsLeft - 1);
     if (this.voidGuestsLeft === 0 && this.voidActive) {
@@ -1235,6 +1392,11 @@ class GameScene extends Phaser.Scene {
     }
     this.run.credits += reward;
     this.run.bossKills = (this.run.bossKills || 0) + 1;
+    // THE VOID PATRON pays a VOID credit jackpot on top
+    if (b.voidBoss) {
+      this.run.voidCredits = (this.run.voidCredits || 0) + 150;
+      this.popup(this.ship.x, this.ship.y - 60, '+150 VOID', '#a85cf0');
+    }
 
     this.bossActive = false;
     this.boss = null;
@@ -1866,6 +2028,9 @@ class GameScene extends Phaser.Scene {
     const target = this.petType === 'collector' ? this.nearestChest(pet.x, pet.y)
                  : this.petType === 'gunner' || this.petType === 'sniper'
                    ? this.nearestOf(this.enemies, pet.x, pet.y)
+                 : this.petType === 'dragon'
+                   ? (this.nearestGuest(pet.x, pet.y) || this.nearestOf(this.enemies, pet.x, pet.y)
+                      || this.nearestOf(this.asteroids, pet.x, pet.y))
                  : this.petType === 'bomber'
                    ? (this.nearestOf(this.asteroids, pet.x, pet.y) || this.nearestOf(this.enemies, pet.x, pet.y))
                  :   this.nearestOf(this.asteroids, pet.x, pet.y);
@@ -1878,9 +2043,13 @@ class GameScene extends Phaser.Scene {
       } else {
         // fighters close to combat range, then engage in person
         const range = this.petType === 'sniper' ? 380 : 150;
+        // dragon: serial volleys at DOUBLE the owner's current fire rate
         const rate = this.petType === 'miner' ? 900
                    : this.petType === 'sniper' ? 2400 - 120 * pLv
-                   : this.petType === 'bomber' ? 1900 - 80 * pLv : 1000;
+                   : this.petType === 'bomber' ? 1900 - 80 * pLv
+                   : this.petType === 'dragon'
+                     ? Math.max(120, weaponStats(this.run.weapons[this.run.active]).fireRate / 2)
+                   : 1000;
         if (d > range) this.petMoveToward(target, dt);
         if (d < range + 90 && time > this.petNextAct) {
           this.petNextAct = time + Math.max(400, rate);
@@ -1910,20 +2079,24 @@ class GameScene extends Phaser.Scene {
     const type = this.petType;
     const ang = Phaser.Math.Angle.Between(pet.x, pet.y, target.x, target.y);
     // asteroid-only bullets vs enemy-only bullets ride different groups
-    const vsAsteroid = type === 'miner' || (type === 'bomber' && this.asteroids.contains(target));
+    const vsAsteroid = type === 'miner'
+      || ((type === 'bomber' || type === 'dragon') && this.asteroids.contains(target));
     const group = vsAsteroid ? this.petBullets : this.petEnemyBullets;
     const tex = type === 'sniper' ? 'b_railgun' : type === 'bomber' ? 'b_shotgun'
-              : type === 'miner' ? 'b_smg' : 'b_pistol';
+              : type === 'miner' || type === 'dragon' ? 'b_smg' : 'b_pistol';
     const b = group.create(pet.x, pet.y, tex);
     b.setTint(PETS[type].color).setRotation(ang).setDepth(4);
     const base = type === 'miner' ? 2 + this.run.level * 0.6
                : type === 'sniper' ? 8 + this.run.level * 1.5
                : type === 'bomber' ? 4 + this.run.level * 0.9
+               : type === 'dragon' ? 4 + this.run.level * 1.0
                : 3 + this.run.level * 0.8;
     // pet level + PET OVERDRIVE + damage-core skills all stack
     b.dmg = base * (1 + 0.15 * (petLevel(this.run, type) - 1))
                  * (1 + 0.3 * draftCount(this.run, 'd_pets'))
                  * damageMult(this.run);
+    // the dragon rends the void: double damage against event guests
+    if (type === 'dragon' && target && target.isGuest) b.dmg *= 2;
     if (type === 'bomber') b.petBomb = true;   // AoE on impact
     this.physics.velocityFromRotation(ang, type === 'sniper' ? 760 : 540, b.body.velocity);
     this.time.delayedCall(1300, () => { if (b.active) b.destroy(); });
@@ -2233,6 +2406,15 @@ class GameScene extends Phaser.Scene {
     const armored = this.run.level > 10;
     this.enemies.getChildren().forEach(e => {
       if (!e.active) return;
+      // radiation melt (ASTRONOMIC meteors): steady %max-hp ticks until the
+      // 30% budget runs dry — pre-divided so targetMult can't inflate the cap
+      if (e.radLeft > 0 && time > (e.nextRad || 0)) {
+        e.nextRad = time + 500;
+        const tick = Math.min(e.radLeft, Math.max(1, Math.round((e.maxHp || 10) * 0.03)));
+        e.radLeft -= tick;
+        this.damageEnemy(e, tick / targetMult(this.run, e.isBoss ? 'boss' : 'pirate'));
+        if (!e.active) return;
+      }
       const ang = Phaser.Math.Angle.Between(e.x, e.y, this.ship.x, this.ship.y);
       e.rotation = ang;
       let spd = e.isBoss ? 55 + this.run.level * 2
@@ -2343,8 +2525,14 @@ class GameScene extends Phaser.Scene {
         if ((e.megaBoss || dl >= 2) && time > (e.nextSummon || 0)) {
           // reinforcements
           e.nextSummon = time + (e.megaBoss ? 7000 : 12000);
-          this.spawnEnemy();
-          if (e.megaBoss) this.spawnEnemy();
+          if (e.voidBoss) {
+            // the Patron calls its own kind — guests, not pirates
+            const vk = Object.keys(VOID_GUESTS);
+            this.spawnVoidGuest(vk[Math.floor(Math.random() * vk.length)], e.x, e.y);
+          } else {
+            this.spawnEnemy();
+            if (e.megaBoss) this.spawnEnemy();
+          }
         }
       }
       if (time > e.nextShot) {
@@ -2408,6 +2596,7 @@ class GameScene extends Phaser.Scene {
 
     // pet AI: field pets fly out to work and return, repair-bot stays docked
     this.updatePet(time, dt);
+    this.updateVoidWeapons(time);
 
     // MAGNET draft: chests within range drift toward the ship
     const mag = draftCount(this.run, 'd_magnet');
@@ -2482,6 +2671,26 @@ class GameScene extends Phaser.Scene {
 
     // deployable ground turrets: cannon fires, mender heals nearby owner
     this.deployed.forEach(dp => {
+      // VOID TRIGGER: every 5s the head spins a full circle, spraying a rapid
+      // volley outward as it turns
+      if (dp.key === 'voidspin' && time > dp.nextAct) {
+        dp.nextAct = time + 5000;
+        const n = 16 + 2 * dp.lv;
+        for (let i = 0; i < n; i++) {
+          this.time.delayedCall(i * 40, () => {
+            if (!dp.sprite.active || this.gameOver) return;
+            const ba = (i / n) * Math.PI * 2;
+            dp.sprite.setRotation(ba);
+            const vb = this.petEnemyBullets.create(dp.sprite.x, dp.sprite.y, 'b_smg');
+            vb.setTint(0xa85cf0).setRotation(ba).setDepth(4);
+            vb.dmg = (3 + this.run.level * 0.8) * (1 + 0.2 * (dp.lv - 1))
+                     * turretAmp(this.run) * damageMult(this.run);
+            this.physics.velocityFromRotation(ba, 520, vb.body.velocity);
+            this.time.delayedCall(1400, () => { if (vb.active) vb.destroy(); });
+          });
+        }
+        Sfx.hit();
+      }
       if (dp.key === 'cannon' && time > dp.nextAct) {
         const tgt = this.nearestOf(this.enemies, dp.sprite.x, dp.sprite.y, 330);
         if (tgt) {

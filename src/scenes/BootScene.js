@@ -269,6 +269,13 @@ class BootScene extends Phaser.Scene {
     g.generateTexture('pet_guard', 15, 15);
     g.clear();
 
+    g.fillStyle(0xffffff).fillTriangle(0, 3, 8, 8, 0, 13);            // dragon: wing L
+    g.fillStyle(0xffffff).fillTriangle(16, 3, 8, 8, 16, 13);          // wing R
+    g.fillStyle(0xcccccc).fillCircle(8, 8, 4);                        // body
+    g.fillStyle(0x888888).fillTriangle(6, 2, 8, 0, 10, 2);            // head crest
+    g.generateTexture('pet_dragon', 16, 16);
+    g.clear();
+
     // ---- chest: drawn white/gray so the rarity tint colors it. 22x16
     g.fillStyle(0xffffff).fillRect(1, 6, 20, 9);           // body
     g.fillStyle(0xcccccc).fillRect(1, 1, 20, 5);           // lid
