@@ -2242,7 +2242,8 @@ class GameScene extends Phaser.Scene {
     b.setTint(ws.rarity.color).setRotation(ang).setDepth(4);
     // DEATH MATRIX evolution: +15% crit rate. FABLED adds crit DAMAGE on top.
     const evoCrit = draftCount(this.run, 'e_crit');
-    if (Math.random() < 0.10 * draftCount(this.run, 'd_crit') + 0.15 * evoCrit) {
+    if (Math.random() < 0.10 * draftCount(this.run, 'd_crit') + 0.15 * evoCrit
+        + (ws.critChance || 0)) {                              // SOULBRAND
       const cm = critMult(this.run, ws.critBonus);
       dmg *= cm;
       b.setScale(1.2 + 0.18 * cm);       // a bigger crit flies visibly bigger

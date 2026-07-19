@@ -135,11 +135,31 @@ const ARMOUR_REFORGES = {
   wise:       { name: 'ORACLE',     haste: 0.85,             desc: '-15% ability cooldown' },
   spiked:     { name: 'RETRIBUTION', thorns: 0.15,           desc: 'reflects 15% of hits taken' },
   renowned:   { name: 'GILDED',     credits: 1.15,           desc: '+15% credits' },
-  pure:       { name: 'PARAGON',    def: 1.15, hp: 15, speed: 1.05, desc: '+15% defense, +15 HP, +5% speed' }
+  pure:       { name: 'PARAGON',    def: 1.15, hp: 15, speed: 1.05, desc: '+15% defense, +15 HP, +5% speed' },
+
+  // ---- STONE REFORGES ----
+  // Bought with void credits, never rolled — same rule as the weapon stones.
+  // They live in this table so every existing ARMOUR_REFORGES[mod] lookup
+  // resolves them without a second code path; the `stone` field is what
+  // keeps them out of the anvil.
+  revenant: { name: 'REVENANT', def: 1.80, hp: 60, stone: 55,
+              desc: '+80% defense · +60 max HP' },
+  warden:   { name: 'WARDEN',   def: 1.40, thorns: 0.35, stone: 60,
+              desc: '+40% defense · reflects 35% of hits' },
+  seraph:   { name: 'SERAPH',   def: 1.30, haste: 0.75, speed: 1.10, stone: 65,
+              desc: '+30% defense · -25% cooldown · +10% speed' }
 };
 
+function rollableArmourReforges() {
+  return Object.keys(ARMOUR_REFORGES).filter(k => !ARMOUR_REFORGES[k].stone);
+}
+
+function armourStoneKeys() {
+  return Object.keys(ARMOUR_REFORGES).filter(k => ARMOUR_REFORGES[k].stone);
+}
+
 function rollArmourReforge() {
-  return RNG.pick(Object.keys(ARMOUR_REFORGES));
+  return RNG.pick(rollableArmourReforges());
 }
 
 // Armour rarity ceiling — its own ladder, unlocked in STAGE III of the tree
@@ -706,16 +726,23 @@ const REFORGES = {
   vampire: { name: 'SANGUINE',     steal: true,           desc: 'lifesteal on hit' },
 
   // ---- STONE REFORGES ----
-  // SkyBlock's WITHERED and FABLED come from Reforge Stones (Wither Blood,
-  // Dragon Claw), not the anvil's random roll — they are bought, not gambled
-  // for. Here that means VOID credits and a dedicated button, and it means
-  // they must stay OUT of rollReforge's pool: two strictly-better rolls
-  // sitting in a uniform random table would just be free upgrades.
-  // WITHERED is the raw-damage king; FABLED trades some of that for crits.
-  withered: { name: 'WITHERED', dmg: 1.55, stone: 45,
-              desc: '+55% damage' },
-  fabled:   { name: 'FABLED',   dmg: 1.25, crit: 1.00, stone: 60,
-              desc: '+25% damage · +100% crit damage' }
+  // SkyBlock's best reforges come from Reforge Stones (Wither Blood, Dragon
+  // Claw, Spirit Stone...), not the anvil's random roll — they are bought,
+  // not gambled for. Here that means VOID credits and a dedicated button,
+  // and it means they must stay OUT of rollReforge's pool: strictly-better
+  // entries in a uniform random table would just be free rerolls.
+  //
+  // CATACLYSM leads on the damage stat outright. The other three each buy a
+  // different multiplier, so they only overtake it inside a build that
+  // commits to that multiplier — which is what keeps all four alive.
+  withered: { name: 'CATACLYSM', dmg: 1.75, stone: 55,
+              desc: '+75% damage' },
+  fabled:   { name: 'STARFALL',  dmg: 1.30, crit: 1.00, stone: 60,
+              desc: '+30% damage · +100% crit damage' },
+  spiritual: { name: 'SOULBRAND', dmg: 1.25, critChance: 0.20, stone: 65,
+              desc: '+25% damage · +20% crit chance' },
+  heroic:   { name: 'ARCHON',    dmg: 1.20, power: 0.50, stone: 70,
+              desc: '+20% damage · +50% ability damage' }
 };
 
 // only anvil rolls — stone reforges are excluded, they have to be bought
@@ -1253,7 +1280,10 @@ function abilityHaste(run) {
 }
 
 function abilityPower(run) {
-  return 1 + 0.15 * skillLevel(run, 'ability_power');
+  // ARCHON on the equipped weapon (or void armament) feeds ability damage
+  const w = (run.weapons || [])[run.active || 0];
+  const mod = w && w.mod ? REFORGES[w.mod] : (run.voidMod ? REFORGES[run.voidMod] : null);
+  return (1 + 0.15 * skillLevel(run, 'ability_power')) * (1 + ((mod && mod.power) || 0));
 }
 
 // ---------- ships ----------
@@ -1425,7 +1455,9 @@ function weaponStats(w) {
     pierce: (evo && w.type === 'railgun') ? 2 : 0,             // SEEKER LANCE
     poisonFree: !!(evo && w.type === 'smg'),                   // VENOM SPITTER
     vamp: !!(mod && mod.steal),
-    critBonus: (mod && mod.crit) || 0                          // FABLED
+    critBonus: (mod && mod.crit) || 0,                         // STARFALL
+    critChance: (mod && mod.critChance) || 0,                  // SOULBRAND
+    power: (mod && mod.power) || 0                             // ARCHON
   };
 }
 

@@ -120,6 +120,25 @@ class ArmourScene extends Phaser.Scene {
           fontFamily: 'monospace', fontSize: '11px', color: '#a85cf0', fontStyle: 'bold'
         }).setOrigin(0.5));
       }
+
+      // stone reforges for this slot — chosen, not rolled
+      armourStoneKeys().forEach((key, k) => {
+        const st = ARMOUR_REFORGES[key];
+        const owned = p.mod === key;
+        const sx = x - 150 + k * 92;
+        const btn = D(this.add.rectangle(sx, y + 74, 86, 20, 0x1a1024)
+          .setStrokeStyle(1, owned ? 0xa85cf0 : 0x6a4a8a, owned ? 1 : 0.7));
+        if (!owned) {
+          btn.setInteractive({ useHandCursor: true });
+          btn.on('pointerup', () => this.buyStone(slot, key));
+        }
+        D(this.add.text(sx, y + 74, st.name + (owned ? ' ✓' : ' ◈' + st.stone), {
+          fontFamily: 'monospace', fontSize: '9px',
+          color: owned ? '#a85cf0'
+            : ((this.run.voidCredits || 0) >= st.stone ? '#d0b0f0' : '#666666'),
+          fontStyle: 'bold'
+        }).setOrigin(0.5));
+      });
     });
   }
 
@@ -222,6 +241,22 @@ class ArmourScene extends Phaser.Scene {
     this.run.credits -= cost;
     p.mod = rollArmourReforge();
     Sfx.buy();
+    this.after();
+  }
+
+  // deterministic: you pick the stone you want, no anvil gamble
+  buyStone(slot, key) {
+    const p = equippedPiece(this.run, slot);
+    if (!p) return;
+    const st = ARMOUR_REFORGES[key];
+    if ((this.run.voidCredits || 0) < st.stone) {
+      this.deny('NOT ENOUGH VOID CREDITS');
+      return;
+    }
+    this.run.voidCredits -= st.stone;
+    p.mod = key;
+    Sfx.levelup();
+    this.cameras.main.flash(200, 168, 92, 240);
     this.after();
   }
 
