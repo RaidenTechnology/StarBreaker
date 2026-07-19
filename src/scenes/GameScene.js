@@ -566,9 +566,14 @@ class GameScene extends Phaser.Scene {
     const ratio = Phaser.Math.Clamp(this.run.hp / ms.maxHp, 0, 1);
     this.hpFill.width = 200 * ratio;
     this.hpFill.setFillStyle(ratio > 0.5 ? 0x58d858 : ratio > 0.25 ? 0xf5c542 : 0xe3242b);
-    this.hpText.setText(Math.max(0, this.run.hp) + ' / ' + ms.maxHp);
+    // Both of these are printed straight into the HUD, and both are floats.
+    // Hull takes fractional healing (lifesteal, the mender turret, regen), and
+    // defensePct sums armour contributions that are floats by construction —
+    // so a player in reforged armour was reading "DEF 27.992999999999995%".
+    // The Armoury already rounds its own copy; the HUD never did.
+    this.hpText.setText(Math.round(Math.max(0, this.run.hp)) + ' / ' + ms.maxHp);
 
-    const def = defensePct(this.run);
+    const def = Math.round(defensePct(this.run));
     const db = Math.round((damageMult(this.run) - 1) * 100);
     this.statText.setText(
       (def ? 'DEF ' + def + '%' : '') + (def && db ? ' · ' : '') + (db ? 'DMG +' + db + '%' : '')
