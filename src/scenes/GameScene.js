@@ -1271,7 +1271,20 @@ class GameScene extends Phaser.Scene {
       return Math.abs(da) <= arc / 2 + halfWidth;
     };
     this.asteroids.getChildren().slice().forEach(a => { if (inside(a)) this.damageAsteroid(a, dmg); });
-    this.enemies.getChildren().slice().forEach(e => { if (inside(e)) this.damageEnemy(e, dmg); });
+    let struck = 0;
+    this.enemies.getChildren().slice().forEach(e => {
+      if (inside(e)) { this.damageEnemy(e, dmg); struck++; }
+    });
+    // VAMPIRE reforge on a void weapon: the sweep drinks from what it cuts.
+    // Capped per cast so a 360° evolved sweep through a rift can't full-heal.
+    if (struck) this.voidVampHeal(dmg, struck);
+  }
+
+  // shared lifesteal for void armaments (cone sweeps and meteor strikes)
+  voidVampHeal(dmg, hits) {
+    const mod = voidMod(this.run);
+    if (!mod || !mod.steal) return;
+    this.vampHeal(dmg * Math.min(hits, 3));
   }
 
   callMeteor(evolved) {
@@ -1324,15 +1337,18 @@ class GameScene extends Phaser.Scene {
           this.damageAsteroid(a, dmg);
         }
       });
+      let struck = 0;
       this.enemies.getChildren().slice().forEach(e => {
         if (!e.active || Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius + this.targetRadius(e)) return;
         this.damageEnemy(e, dmg);
+        struck++;
         // radiation: melts up to 30% of max health over the next seconds.
         // hit-armored and bosses are immune (hits ignore damage, shields melt weird)
         if (e.active && !e.isBoss && !e.hitBased && e.radLeft === undefined) {
           e.radLeft = Math.round((e.maxHp || e.hp) * 0.30);
         }
       });
+      if (struck) this.voidVampHeal(dmg, struck);
       Sfx.explode();
     });
   }

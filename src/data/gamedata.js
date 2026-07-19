@@ -411,6 +411,7 @@ function baseRun() {
     credits: 0,
     voidCredits: 0,            // Guests of the Void event currency
     voidWeapons: {},           // void bazaar armaments: key → level
+    voidMod: null,             // reforge on the equipped void weapon
     hp: 100,
     difficulty: 0,             // ascension tier (VERY EASY → … → NIGHTMARE+)
     shipTier: 0,               // rarity tier of the hull
@@ -718,14 +719,33 @@ function voidAscendDmgMult(run) {
 // cooldowns shrink as the rate bonus grows, with a floor so the effect
 // can't collapse to a zero-length cooldown deep into a run
 function voidAscendCd(run, cd) {
-  return Math.max(cd * 0.15, cd / Math.pow(1 + VOID_ASCEND_RATE, voidAscendFloors(run)));
+  const mod = voidMod(run);
+  const base = cd * ((mod && mod.rate) || 1);       // RAPID shortens, HEAVY lengthens
+  return Math.max(cd * 0.15, base / Math.pow(1 + VOID_ASCEND_RATE, voidAscendFloors(run)));
+}
+
+// ---------- void reforge ----------
+// Void armaments are bought with event currency but reforged with ordinary
+// credits at the Supply Station, exactly like slot weapons. The mod lives on
+// the run (one void weapon is equipped at a time), not on a weapon object.
+function voidMod(run) {
+  return run.voidMod ? REFORGES[run.voidMod] : null;
+}
+
+function voidReforgePrice(run) {
+  const key = voidWeaponChosen(run);
+  if (!key) return 0;
+  // scales with the weapon's level so a maxed void weapon is a real reroll
+  return Math.round(2000 * Math.pow(1.35, voidWpnLevel(run, key)));
 }
 
 function voidWpnDmg(run, key) {
   const s = VOID_WEAPONS[key], lv = voidWpnLevel(run, key);
+  const mod = voidMod(run);
   return (s.base + s.perLv * lv) * damageMult(run) * shipStats(run).dmgMult
     * (1 + 0.15 * skillLevel(run, 'vw_' + key))     // attunement skill nodes
-    * voidAscendDmgMult(run);                       // per-floor ascendancy
+    * voidAscendDmgMult(run)                        // per-floor ascendancy
+    * ((mod && mod.dmg) || 1);                      // reforge
 }
 
 const VOID_DRAGON_PRICE = 120;                   // pet, VOID credits

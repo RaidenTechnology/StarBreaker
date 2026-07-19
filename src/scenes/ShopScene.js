@@ -229,6 +229,17 @@ class ShopScene extends Phaser.Scene {
     this.refresh();
   }
 
+  // reforge the equipped void armament — credits, not void credits
+  buyVoidReforge() {
+    if (!voidWeaponChosen(this.run)) return;
+    const cost = voidReforgePrice(this.run);
+    if (this.run.credits < cost) { this.deny(); return; }
+    this.run.credits -= cost;
+    this.run.voidMod = rollReforge();
+    Sfx.buy();
+    this.refresh();
+  }
+
   buySynth() {
     const pair = canSynth(this.run);
     if (!pair) return;
@@ -456,13 +467,51 @@ class ShopScene extends Phaser.Scene {
     // --- right column: weapon upgrade + reforge + ship level + hull tier + turret bay
     const ux = this.ox + 765;
 
-    // a void loadout empties the weapon slots entirely — nothing here to
-    // upgrade/reforge, that gear now lives in the Void Bazaar [V]
+    // A void loadout empties the weapon slots, but the equipped void
+    // armament still belongs on this panel: LEVELS are bought with void
+    // credits in the Bazaar, REFORGES with ordinary credits right here.
     if (!this.run.weapons.length) {
-      D(this.add.rectangle(ux, 317, 350, 44, 0x111111).setStrokeStyle(2, 0xa85cf0, 0.7));
-      D(this.add.text(ux, 317, 'VOID LOADOUT — manage in the Void Bazaar [V]', {
-        fontFamily: 'monospace', fontSize: '12px', color: '#a85cf0', fontStyle: 'bold'
-      }).setOrigin(0.5));
+      const vkey = voidWeaponChosen(this.run);
+      if (!vkey) {
+        D(this.add.rectangle(ux, 317, 350, 44, 0x111111).setStrokeStyle(2, 0xa85cf0, 0.7));
+        D(this.add.text(ux, 317, 'NO LOADOUT — buy an armament in the Void Bazaar [V]', {
+          fontFamily: 'monospace', fontSize: '11px', color: '#a85cf0', fontStyle: 'bold'
+        }).setOrigin(0.5));
+      } else {
+        const vw = VOID_WEAPONS[vkey];
+        const vlv = voidWpnLevel(this.run, vkey);
+        const vmod = voidMod(this.run);
+
+        // left: the equipped armament, levelled in the Bazaar
+        D(this.add.rectangle(ux - 90, 317, 170, 44, 0x1a1024)
+          .setStrokeStyle(2, vw.color));
+        D(this.add.text(ux - 90, 306, vw.name + '  LV' + vlv, {
+          fontFamily: 'monospace', fontSize: '10px',
+          color: '#' + vw.color.toString(16).padStart(6, '0'), fontStyle: 'bold'
+        }).setOrigin(0.5));
+        D(this.add.text(ux - 90, 324, 'level up in the Bazaar [V]', {
+          fontFamily: 'monospace', fontSize: '9px', color: '#888888'
+        }).setOrigin(0.5));
+
+        // right: reforge, bought with credits exactly like a slot weapon
+        const vCost = voidReforgePrice(this.run);
+        const vRf = D(this.add.rectangle(ux + 115, 317, 120, 44, 0x1a1024)
+          .setStrokeStyle(2, 0xa85cf0)
+          .setInteractive({ useHandCursor: true }));
+        vRf.on('pointerdown', () => this.buyVoidReforge());
+        D(this.add.text(ux + 115, 306, vmod ? vmod.name : 'REFORGE', {
+          fontFamily: 'monospace', fontSize: '11px', color: '#a85cf0', fontStyle: 'bold'
+        }).setOrigin(0.5));
+        D(this.add.text(ux + 115, 324, 'CR ' + fmtCr(vCost), {
+          fontFamily: 'monospace', fontSize: '11px',
+          color: this.run.credits >= vCost ? '#f5c542' : '#888888'
+        }).setOrigin(0.5));
+        if (vmod) {
+          D(this.add.text(ux + 115, 344, vmod.desc, {
+            fontFamily: 'monospace', fontSize: '9px', color: '#cccccc'
+          }).setOrigin(0.5));
+        }
+      }
     } else {
     const wpn = this.run.weapons[this.run.active];
     const r = RARITIES[wpn.rarity];
