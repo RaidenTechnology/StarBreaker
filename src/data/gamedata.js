@@ -1104,6 +1104,14 @@ function voidWpnLvPrice(lv) {
 const VOID_ASCEND_FROM = 3;      // HARD — "zordan sonraki her kat"
 const VOID_ASCEND_DMG = 0.15;
 const VOID_ASCEND_RATE = 0.15;
+// Ascension compounds per floor, so an uncapped rate term ran away: at
+// NIGHTMARE floor 20 the light sweep hit 6.7 casts/sec (from 1) and pinned
+// against the old 0.15 clamp, turning an evolved 360-degree sweep into a
+// radar dish that cleared the screen on its own. DAMAGE still compounds
+// without a cap — that is what should carry a void loadout deep into a run.
+// Cadence is capped instead, so the arsenal gets heavier rather than faster.
+const VOID_ASCEND_RATE_CAP = 1.5;   // floors can at most halve-ish the cooldown
+const VOID_CD_FLOOR = 0.45;         // hard bound: never faster than ~2.2x base
 
 // floors of compounding earned so far (0 below HARD)
 function voidAscendFloors(run) {
@@ -1115,13 +1123,28 @@ function voidAscendDmgMult(run) {
   return Math.pow(1 + VOID_ASCEND_DMG, voidAscendFloors(run));
 }
 
-// cooldowns shrink as the rate bonus grows, with a floor so the effect
-// can't collapse to a zero-length cooldown deep into a run
-function voidAscendCd(run, cd) {
+// Void armaments are ABILITIES, not guns: they fire themselves on a cooldown
+// and ignore the trigger entirely. So they answer to ABILITY HASTE and not to
+// attack speed — a distinction the old formula did not make, which is how
+// weapon fire-rate stats ended up compounding a screen-clearing sweep.
+//
+// Attack-speed sources deliberately excluded: the OVERCLOCK/SIEGEBREAKER
+// reforge `rate` stat and the spear's per-kill rate stacks. Neither is dead
+// weight — see voidHaste, which re-routes them into the haste channel at a
+// bounded strength so the stat still reads true on the card.
+function voidHaste(run) {
   const mod = voidMod(run);
-  const base = cd * ((mod && mod.rate) || 1)        // RAPID shortens, HEAVY lengthens
-    * spearRateMult(run);                           // void-mob kill stacks
-  return Math.max(cd * 0.15, base / Math.pow(1 + VOID_ASCEND_RATE, voidAscendFloors(run)));
+  // a rate reforge is worth half as much here as it is on a trigger weapon,
+  // and the spear's kill stacks are folded in through the same channel
+  const fromMod = 1 - (1 - ((mod && mod.rate) || 1)) * 0.5;
+  const fromStacks = 1 - (1 - spearRateMult(run)) * 0.5;
+  return abilityHaste(run) * fromMod * fromStacks;
+}
+
+function voidAscendCd(run, cd) {
+  const ascend = Math.min(VOID_ASCEND_RATE_CAP,
+    Math.pow(1 + VOID_ASCEND_RATE, voidAscendFloors(run)));
+  return Math.max(cd * VOID_CD_FLOOR, cd * voidHaste(run) / ascend);
 }
 
 // ---------- void reforge ----------

@@ -1026,7 +1026,7 @@ class GameScene extends Phaser.Scene {
     if (e.isGuest && !e.revived && Math.random() < VOID_REVIVE_CHANCE) {
       e.revived = true;
       e.hp = e.maxHp;
-      this.explode(e.x, e.y, 12, [0xa85cf0, 0xd070ff]);
+      this.voidBurst(e.x, e.y, 0.8);
       this.popup(e.x, e.y - 24, 'REANIMATED', '#a85cf0');
       Sfx.hit();
       return;
@@ -1046,7 +1046,7 @@ class GameScene extends Phaser.Scene {
       this.addXp(8);
       this.announceCollections();
       this.quake(80, 0.003);
-      this.explode(e.x, e.y, 16, [0xa85cf0, 0xd070ff]);
+      this.voidBurst(e.x, e.y, 1.2);
       this.popup(e.x, e.y, '+' + vc + ' VOID', '#a85cf0');
       this.maybeDropChest(e.x, e.y, 'enemy');
       e.destroy();
@@ -1623,7 +1623,11 @@ class GameScene extends Phaser.Scene {
   damageEnemy(e, dmg) {
     if (!e.active) return;
     dmg *= targetMult(this.run, e.isBoss ? 'boss' : 'pirate');
-    e.setTintFill(0xffffff);
+    // Guests flash void-purple, not white. The kill lands on the same frame as
+    // the hit, so a white flash meant every Guest died as a white blob however
+    // purple its particles were — and under a fast sweep they were white most
+    // of the time they were alive.
+    e.setTintFill(e.isGuest ? 0xd070ff : 0xffffff);
     this.time.delayedCall(50, () => {
       if (!e.active) return;
       e.clearTint();
@@ -2890,6 +2894,24 @@ class GameScene extends Phaser.Scene {
   }
 
   // ---------- fx helpers ----------
+
+  // A Guest dying should read as the Void collapsing, not as a pirate popping.
+  // Three layers on the same purple: a dark core that swallows the sprite, an
+  // expanding ring, and the particle spray — all tinted, none of it white.
+  voidBurst(x, y, scale) {
+    const s = scale || 1;
+    const core = this.add.circle(x, y, 6 * s, 0x2a0f3e).setDepth(9);
+    const ring = this.add.circle(x, y, 8 * s).setDepth(9)
+      .setStrokeStyle(3, 0xd070ff, 1).setFillStyle();   // stroke only — no white disc
+    this.tweens.add({ targets: ring, radius: 46 * s, alpha: 0, duration: 380 });
+    this.tweens.add({ targets: core, scale: 2.4, alpha: 0, duration: 300 });
+    // Cleanup is a timer, not the tweens' onComplete. Guests die in bursts, so
+    // two survivors per kill would accumulate exactly the way the note on
+    // explode() warns emitters do. A timer collects them even if a tween is
+    // interrupted, cancelled, or never completes.
+    this.time.delayedCall(450, () => { ring.destroy(); core.destroy(); });
+    this.explode(x, y, Math.round(22 * s), [0xa85cf0, 0xd070ff, 0x7a2fc0, 0x2a0f3e]);
+  }
 
   explode(x, y, quantity, tints) {
     const p = this.add.particles(x, y, 'pixel', {
