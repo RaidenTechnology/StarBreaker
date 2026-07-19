@@ -66,6 +66,7 @@ class GameScene extends Phaser.Scene {
     this.petShieldUp = false;  // GUARD-BOT shield pulse
     this.nextSaveAt = 0;       // localStorage save throttle
     this.lastStandUsed = false; // LAST STAND reprieve, one per floor
+    this.dmgLog = { rock: [], pirate: [], boss: [] };  // measured throughput
     this.seedFloor();          // daily: pin this floor's rolls to the day
 
     this.drawSpace();
@@ -885,6 +886,63 @@ class GameScene extends Phaser.Scene {
     return Math.max(10, dps + this.estimateVoidDps());
   }
 
+  // ---------- measured throughput ----------
+  // estimateDps MODELS the build, and the model was always going to lose. It
+  // knows the active gun and the void armament; it does not know about pets,
+  // orbital turrets, ground deployables, orbit drones, explosive rounds, poison
+  // pools, ricochets, crits, or TRIPLE TRIGGER's other two barrels. Measured on
+  // the fully-kitted test loadout, a floor-29 boss sized for a 16-second fight
+  // died in 3 — the model was seeing about a fifth of the real output, and no
+  // amount of adding terms to it would have been the last time.
+  //
+  // So stop guessing and read the meter. Every point of damage the player
+  // actually lands is recorded here, per target kind, and the anchor takes
+  // whichever is larger — model or measurement. Guard rails only: rawHp and
+  // baselineDps still decide the middle of the game, so this sets how far a
+  // fight can collapse, not how long it is.
+  noteDamage(kind, dmg) {
+    if (!(dmg > 0)) return;
+    const log = this.dmgLog || (this.dmgLog = { rock: [], pirate: [], boss: [] });
+    const now = this.time.now;
+    const arr = log[kind];
+    arr.push({ t: now, dmg });
+    while (arr.length && arr[0].t < now - DPS_WINDOW_MS) arr.shift();
+  }
+
+  measuredDps(kind) {
+    const arr = (this.dmgLog || {})[kind];
+    if (!arr || !arr.length) return 0;
+    const now = this.time.now;
+    let sum = 0;
+    for (const s of arr) if (s.t >= now - DPS_WINDOW_MS) sum += s.dmg;
+    return sum / (DPS_WINDOW_MS / 1000);
+  }
+
+  // What to size a target of this kind against.
+  anchorDps(kind) {
+    const model = this.estimateDps() * targetMult(this.run, kind);
+    // The rolling window is for FODDER only. Against a boss it reads high and
+    // ratchets: nothing clamps on a target with millions of HP, so a burst
+    // inside the window looks like a sustained rate, and leftovers from the
+    // last fight are still in it when the next one is sized. Measured live,
+    // that sized boss three at 3.7M/s off a build doing 1.0M/s.
+    const seen = kind === 'boss' ? 0 : this.measuredDps(kind);
+    // Pirate throughput does NOT transfer to a boss and must not be used as a
+    // proxy: fodder dies to a fraction of any AoE volley, so the clamp above
+    // discards most of what the build actually delivers, and a meteor that
+    // hits ten pirates for X apiece still only hits one boss for X.
+    //
+    // What transfers is the LAST boss fight's own rate — see killBoss. It is
+    // deliberately not a running maximum. Latching the peak of a rolling
+    // window ratchets: a bigger boss lets more damage register before the
+    // overkill clamp, which reads as more throughput, which sizes the next
+    // boss bigger again. Measured live, that ran 973k -> 5.3M -> a boss that
+    // could not be killed at all. HP over the time it actually took cannot
+    // exceed what the build really did, so it settles instead of climbing.
+    const lastFight = kind === 'boss' ? (this.run.bossDps || 0) : 0;
+    return Math.max(model, seen, lastFight);
+  }
+
   // sustained single-target DPS of the equipped void weapon, if any
   estimateVoidDps() {
     const key = voidWeaponChosen(this.run);
@@ -900,7 +958,15 @@ class GameScene extends Phaser.Scene {
     // Payload is one full cast either way: the light splits itself across its
     // waves and the evolved meteor now splits across its twin, so neither
     // multiplies the total.
-    return dmg * (1000 / voidAscendCd(this.run, s.cd));
+    //
+    // SIDE CANNON does, though, and this is where it was hiding. Every void
+    // cast goes through chain() in updateVoidWeapons, which repeats the WHOLE
+    // cast once per card stack — maxed, that is five casts for one cooldown,
+    // and none of it reached the anchor. Enemies and bosses were sized to a
+    // quarter of what the arsenal actually put out, which is most of why a
+    // dreadnought died to a single volley.
+    const chained = 1 + draftCount(this.run, 'd_side') + 2 * draftCount(this.run, 'e_side');
+    return dmg * chained * (1000 / voidAscendCd(this.run, s.cd));
   }
 
   // ---------- asteroids ----------
@@ -922,7 +988,7 @@ class GameScene extends Phaser.Scene {
     // brutal tiers: the x10 scale would freeze mining — cap rock TTK to the
     // player's real output (the reward follows the capped hp)
     if (d >= BRUTAL_DIFF) {
-      a.hp = anchoredHp(a.hp, this.estimateDps(), this.run, 1.5);
+      a.hp = anchoredHp(a.hp, this.anchorDps('rock'), this.run, 1.5);
     }
     a.reward = a.hp * 4;
     a.setAngularVelocity(Phaser.Math.Between(-50, 50));
@@ -973,7 +1039,9 @@ class GameScene extends Phaser.Scene {
   // any damage source (bullets, explosions, poison) funnels through here
   damageAsteroid(a, dmg) {
     if (!a.active) return;
-    a.hp -= dmg * targetMult(this.run, 'rock');
+    const hit = dmg * targetMult(this.run, 'rock');
+    this.noteDamage('rock', Math.min(a.hp, hit));   // overkill is not throughput
+    a.hp -= hit;
     a.setTintFill(0xffffff);
     this.time.delayedCall(50, () => {
       if (!a.active) return;
@@ -1074,7 +1142,7 @@ class GameScene extends Phaser.Scene {
     // TTK anchor: a pirate never takes more than ~2s of the player's real
     // output, whatever the raw curve says. Applied at ALL difficulties now,
     // not just brutal, since the raw numbers explode long before then.
-    e.hp = anchoredHp(e.hp, this.estimateDps(), this.run, 2);
+    e.hp = anchoredHp(e.hp, this.anchorDps('pirate'), this.run, 2);
     // interceptors trade toughness for speed
     if (kind === 'interceptor') e.hp = Math.max(1, Math.round(e.hp * 0.6));
     // EXECUTIONER needs the spawn-time maximum to judge the threshold
@@ -1241,7 +1309,7 @@ class GameScene extends Phaser.Scene {
       * SECTORS[this.run.sector || 'safe'].hpMult * diffStats(d).hp));
     e.hp = Math.max(2, Math.round(base * 2 * g.hp));
     if (d >= BRUTAL_DIFF) {
-      e.hp = Math.max(2, anchoredHp(e.hp, this.estimateDps(), this.run, 3));
+      e.hp = Math.max(2, anchoredHp(e.hp, this.anchorDps('pirate'), this.run, 3));
     }
     e.maxHp = e.hp;
     e.dmgX = g.dmg;   // crash() reads this for both contact hits and lasers
@@ -1903,6 +1971,7 @@ class GameScene extends Phaser.Scene {
   damageEnemy(e, dmg) {
     if (!e.active) return;
     dmg *= targetMult(this.run, e.isBoss ? 'boss' : 'pirate');
+    this.noteDamage(e.isBoss ? 'boss' : 'pirate', Math.min(e.hp, dmg));
     // Guests flash void-purple, not white. The kill lands on the same frame as
     // the hit, so a white flash meant every Guest died as a white blob however
     // purple its particles were — and under a fast sweep they were white most
@@ -2086,11 +2155,27 @@ class GameScene extends Phaser.Scene {
     // freezes their HP bar — pin the fight length to the player's real DPS.
     // Floor (min seconds) applies always; cap only past HARD where the
     // static numbers explode.
-    const dps = this.estimateDps();
-    const secs = infernal ? [40, 120] : mega ? [15, 45] : elite ? [6, 18] : [4, 12];
+    // estimateDps answers "what does this build put out", but a boss is hit by
+    // what the build puts out AT BOSSES — GIANT SLAYER, TITANFALL and GODSLAYER
+    // stack to x2.95, and none of it reached the sizing. That is why a
+    // dreadnought sized for an eleven-second fight died in four and a half.
+    // Folding it in is deliberate even though the anchor's own note warns that
+    // folding in a benefit cancels it: it is applied to the FLOOR and the CAP,
+    // while raw HP still governs the middle of the game, so the anti-boss cards
+    // go on shortening the fight right up until it reaches the stated minimum
+    // and then stop. Which is what a minimum is for.
+    const dps = this.anchorDps('boss');
+    // How long this KIND of boss should hold the field, in seconds: [minimum a
+    // monster build spends, maximum a neglected one does]. These were [4, 12]
+    // for a floor dreadnought, which — through the anchor's old 0.4 weight —
+    // meant a real fight lasted 1.6s and a void loadout ended it in 0.4s. A
+    // boss arrives with an entrance animation, a shield and two phase gates;
+    // the band has to be long enough for any of that to be perceptible.
+    const secs = infernal ? [60, 140] : mega ? [25, 50] : elite ? [10, 22] : [8, 16];
     b.hp = anchoredBossHp(b.hp, dps, this.run, secs[0], secs[1],
       (this.run.difficulty || 0) >= BRUTAL_DIFF);
     b.maxHp = b.hp;
+    b.spawnedAt = this.time.now;   // killBoss reads this to time the fight
     // ENERGY SHIELD: bosses arrive shielded and re-shield at HP phase gates —
     // the shield soaks ALL damage (and blocks EXECUTIONER) until it breaks,
     // so a boss never melts like a regular mob
@@ -2128,6 +2213,11 @@ class GameScene extends Phaser.Scene {
   killBoss(b) {
     const lv = this.run.level;
     const bs = bossStats(lv);
+    // What this build does to a single big target, measured the only way that
+    // cannot lie or ratchet: the HP it just chewed through, over the time that
+    // took. This is what sizes the next boss.
+    const fought = (this.time.now - (b.spawnedAt || this.time.now)) / 1000;
+    if (fought > 0.3 && b.maxHp) this.run.bossDps = b.maxHp / fought;
     const elite = b.bountyElite, mega = b.megaBoss;
     // BOUNTY HUNTER skill: +35% bounty credits per level.
     // Elite loot is a gamble: usually modest, sometimes a massive jackpot.

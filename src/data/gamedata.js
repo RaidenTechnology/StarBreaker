@@ -484,6 +484,11 @@ function enemyCap(run) {
 // "what would a player who took the obvious upgrades and nothing more be
 // doing here?" and sizes enemies to that. Out-invest the reference and you
 // kill faster; neglect damage and you kill slower. Progression is real again.
+// How far back the measured-throughput meter looks (see GameScene.noteDamage).
+// Long enough to ride out a burst weapon's cooldown, short enough to notice a
+// build getting stronger mid-floor.
+const DPS_WINDOW_MS = 4000;
+
 const ANCHOR_SECONDS = 2;
 const TTK_MIN = 0.5;   // even a monstrous build spends this long on a pirate
 const TTK_MAX = 6;     // even a neglected one never faces a sponge
@@ -540,9 +545,18 @@ function anchoredHp(rawHp, mine, run, seconds) {
 // the player's own DPS, so every boss lasted secs[0]..secs[1] no matter what
 // you brought. Same treatment — the floor expectation sets the length, your
 // real output only keeps it inside a sane window.
+// How much of the stated minimum a build that OUT-DAMAGES the reference still
+// has to spend. Out-investing should shorten a boss fight — that is the reward
+// — but at 0.4 the "minimum" was a polite fiction: every build past the
+// reference killed a floor boss in 0.4 x minSecs, which with the old [4, 12]
+// band came to 1.6 seconds. Bosses have a shield, two phase gates and an
+// entrance animation; none of it can happen inside 1.6s. At 0.75 the reward
+// survives and the number written in the band means something.
+const BOSS_FLOOR_WEIGHT = 0.75;
+
 function anchoredBossHp(rawHp, mine, run, minSecs, maxSecs, capped) {
   let hp = Math.max(rawHp, baselineDps(run) * minSecs);
-  hp = Math.max(hp, mine * minSecs * 0.4);      // a monster build still has a fight
+  hp = Math.max(hp, mine * minSecs * BOSS_FLOOR_WEIGHT);  // a monster build still has a fight
   if (capped) hp = Math.min(hp, mine * maxSecs); // a weak one never stalls forever
   return Math.max(1, Math.round(hp));
 }
@@ -827,9 +841,20 @@ function isMegaLevel(lv) {
   return lv % 30 === 0;
 }
 
+// Raw boss HP multiplier. This is the term that binds in the MIDDLE of the
+// game — below it the anchor's floor governs, above it the anchor's cap does —
+// so it decides how much a deep floor's boss grows on its own rather than
+// purely mirroring the player. x5 was the first thing tried and it is too far:
+// it pushes every late build into the band's ceiling, so a gun run and a
+// fully-kitted void run kill a NIGHTMARE dreadnought in the identical 16
+// seconds and every point of damage bought stops mattering at exactly the
+// fight it should matter most. x3 keeps a strong build meaningfully faster
+// (11s against 16s) while the boss still stops being a speed bump.
+const BOSS_HP_SCALE = 3;
+
 function bossStats(lv) {
   return {
-    hp: 60 + 45 * lv,
+    hp: (60 + 45 * lv) * BOSS_HP_SCALE,
     contactDmg: 40 + lv,
     bulletDmg: 20 + lv,
     reward: 200 + 40 * lv,
@@ -907,7 +932,8 @@ function baseRun() {
     sector: 'safe',
     floorEvent: null,
     bountyPending: false,
-    bountyBought: 0           // escalates bounty price within a life (anti-farm)
+    bountyBought: 0,          // escalates bounty price within a life (anti-farm)
+    bossDps: 0                // last boss fight's real rate — sizes the next one
   };
 }
 
