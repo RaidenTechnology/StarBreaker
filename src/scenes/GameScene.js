@@ -634,8 +634,14 @@ class GameScene extends Phaser.Scene {
   // every credit payout goes through here so the REFINERY forge upgrade and
   // the income ceiling each have exactly one place to apply.
   // source: 'bounty' for elite bounty loot (1M ceiling), anything else 600k.
+  // returns what was ACTUALLY banked. The popups used to print the raw reward
+  // while this banked the capped figure, so a rock could read "+6,260,548,250"
+  // and pay 600,000 — which makes the payout cap look broken rather than
+  // deliberate. Callers show the return value.
   award(n, source) {
-    this.run.credits += capPayout(creditGain(this.run, n), source);
+    const paid = capPayout(creditGain(this.run, n), source);
+    this.run.credits += paid;
+    return paid;
   }
 
   // ---------- the pilot rig ----------
@@ -924,7 +930,7 @@ class GameScene extends Phaser.Scene {
     if (a.hp <= 0) {
       const evMult = this.run.floorEvent === 'meteor' ? 2 : 1;
       const reward = Math.round(a.reward * creditMult(this.run) * evMult * (a.golden ? 5 : 1));
-      this.award(reward);
+      const paid = this.award(reward);
       this.dropMats(a.golden ? 'golden' : 'asteroid', a.x, a.y);
       this.run.broken++;
       this.run.totalBroken++;
@@ -933,7 +939,7 @@ class GameScene extends Phaser.Scene {
 
       this.quake(60, 0.002);
       this.explode(a.x, a.y, Math.round(10 + a.scale * 10), [0x9a9a9a, 0xf2f2f2]);
-      this.popup(a.x, a.y, '+' + reward, '#f5c542');
+      this.popup(a.x, a.y, '+' + fmtCr(paid), '#f5c542');
       if (a.golden) {
       this.popup(a.x, a.y - 16, 'GOLD VEIN!', '#f5c542');
       this.explode(a.x, a.y, 18, [0xf5c542, 0xfff0a0]);
@@ -1056,7 +1062,7 @@ class GameScene extends Phaser.Scene {
       return;
     }
     if (this.run.floorEvent === 'horde') reward = Math.round(reward * 2.5);
-    this.award(reward);
+    const paid = this.award(reward);
     this.dropMats('pirate', e.x, e.y);
     this.countKill();
     this.addXp(6);
@@ -1064,7 +1070,7 @@ class GameScene extends Phaser.Scene {
     this.quake(80, 0.003);
     // VOID TRIGGER / VOID DRAGON kills flash void-purple instead of the usual red
     this.explode(e.x, e.y, 16, e.lastHitVoid ? [0xa85cf0, 0xd070ff] : [0xe3242b, 0x9a9a9a]);
-    this.popup(e.x, e.y, '+' + reward, '#f5c542');
+    this.popup(e.x, e.y, '+' + fmtCr(paid), '#f5c542');
     this.maybeDropChest(e.x, e.y, 'enemy');
     e.destroy();
     Sfx.explode();
@@ -1869,7 +1875,7 @@ class GameScene extends Phaser.Scene {
       this.popup(this.ship.x, this.ship.y - 60, 'JACKPOT!!', '#f5c542');
     }
     // a bounty elite is the one payout allowed the 1M ceiling
-    this.award(reward, elite ? 'bounty' : 'normal');
+    const paid = this.award(reward, elite ? 'bounty' : 'normal');
     this.run.bossKills = (this.run.bossKills || 0) + 1;
     this.countKill(true);
     this.dropMats('boss', b.x, b.y);   // bx/by are declared further down
@@ -1889,7 +1895,7 @@ class GameScene extends Phaser.Scene {
 
     this.quake(300, 0.008);
     this.explode(b.x, b.y, 50, [0xe3242b, 0xff8830, 0xf2f2f2]);
-    this.popup(b.x, b.y, '+' + reward, '#f5c542');
+    this.popup(b.x, b.y, '+' + fmtCr(paid), '#f5c542');
     const bx = b.x, by = b.y;
     const wasFinal = b.finalBoss;
     b.destroy();
@@ -2457,6 +2463,20 @@ class GameScene extends Phaser.Scene {
   // `free` = called by ASTRONOMIC JUDGEMENT rather than by the [F] key: it
   // ignores the skill requirement and the cooldown, since the meteor's own
   // cadence is what gates it.
+  // Fading alone does not bound the mess: enough overlapping strikes at any
+  // alpha still white out the playfield. This is a hard ceiling on how many
+  // orbital marks can exist at once — the oldest is retired to make room, so
+  // the newest strike (the one you need to read) is always the clearest.
+  trimOrbitalFx(beam, zone) {
+    if (!this.orbitalFx) this.orbitalFx = [];
+    this.orbitalFx.push([beam, zone]);
+    this.orbitalFx = this.orbitalFx.filter(pair => pair[0].scene);
+    while (this.orbitalFx.length > MAX_ORBITAL_FX) {
+      const old = this.orbitalFx.shift();
+      old.forEach(o => { if (o.scene) o.destroy(); });
+    }
+  }
+
   castOrbital(tx, ty, free) {
     const lv = free ? Math.max(1, skillLevel(this.run, 'orbital'))
                     : skillLevel(this.run, 'orbital');
@@ -2477,17 +2497,32 @@ class GameScene extends Phaser.Scene {
     const radius = 90 + 15 * lv;
     const dmg = (60 + 60 * lv) * damageMult(this.run) * abilityPower(this.run);
 
-    // beam column + impact flash
-    const beam = this.add.rectangle(x, y / 2, 26, y, 0xf5c542, 0.85).setDepth(15);
-    const zone = this.add.circle(x, y, radius, 0xf5c542, 0.25)
-      .setStrokeStyle(2, 0xf5c542, 0.9).setDepth(14);
-    this.tweens.add({
-      targets: [beam, zone], alpha: 0, duration: 450,
-      onComplete: () => { beam.destroy(); zone.destroy(); }
-    });
-    this.explode(x, y, 30, [0xf5c542, 0xff8830, 0xffffff]);
-    this.quake(300, 0.01);
-    Sfx.explode();
+    // A manual [F] strike is a rare, deliberate button press and gets the full
+    // drama. JUDGEMENT fires one automatically at every meteor site — with an
+    // evolved ASTRONOMIC that is two rocks a cast, several a second — so the
+    // same visual turned the screen into overlapping gold columns and discs
+    // you could not see the pilot through. The automatic version is a whisper
+    // of the manual one: no full-height column, no screen shake, no bang.
+    const beamW = free ? 8 : 26;
+    const beamA = free ? 0.28 : 0.85;
+    const beamH = free ? Math.min(y, 150) : y;          // a stub, not a pillar
+    const beam = this.add.rectangle(x, y - beamH / 2, beamW, beamH, 0xf5c542, beamA).setDepth(15);
+    const zone = this.add.circle(x, y, radius, 0xf5c542, free ? 0.08 : 0.25)
+      .setStrokeStyle(2, 0xf5c542, free ? 0.35 : 0.9).setDepth(14);
+    const life = free ? 260 : 450;
+    this.tweens.add({ targets: [beam, zone], alpha: 0, duration: life });
+    // Cleanup on a timer, not on the tween: levelling up opens the Draft
+    // overlay, which pauses this scene and freezes every tween mid-flight.
+    // Anything relying on onComplete would pile up for as long as the card
+    // screen was open — which is exactly when these were accumulating.
+    this.time.delayedCall(life + 40, () => { beam.destroy(); zone.destroy(); });
+    this.trimOrbitalFx(beam, zone);
+
+    this.explode(x, y, free ? 8 : 30, [0xf5c542, 0xff8830, 0xffffff]);
+    if (!free) {
+      this.quake(300, 0.01);
+      Sfx.explode();
+    }
 
     // anything whose body clips the blast circle takes the hit, edge included
     // count what the strike actually finished off — JUDGEMENT pays per kill

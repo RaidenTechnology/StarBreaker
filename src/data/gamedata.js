@@ -428,6 +428,9 @@ function turretAmp(run) {
 // active-skill tuning (per skill level 1..3)
 const SHOCKWAVE_CD = 60000;
 const ORBITAL_CD = 90000;
+// most orbital impact marks allowed on screen at once (JUDGEMENT fires one
+// per meteor, so without a ceiling they stack until the playfield is unreadable)
+const MAX_ORBITAL_FX = 3;
 
 // HYPER ASTRONIC — active [SPACE] ability, per skill level (1..4)
 const HYPER_LEVELS = [
