@@ -133,10 +133,10 @@ class EndingScene extends Phaser.Scene {
     this.tweens.add({ targets: again, alpha: 0.3, duration: 600, yoyo: true, repeat: -1 });
     again.on('pointerdown', () => {
       Sfx.blip();
-      try { sessionStorage.removeItem('sb_run'); } catch (e) {}
+      clearRun(false);
       this.registry.set('run', null);
       this.registry.set('shopOffers', null);
-      this.scene.start('Game', { fresh: true });
+      this.scene.start('Menu');
     });
   }
 }

@@ -6,6 +6,9 @@ const Sfx = {
   ctx: null,
   sfxOn: true,
   musicOn: true,
+  // camera shake — OFF by default. It lives here beside the other comfort
+  // toggles so the settings menu has one place to read and write them.
+  shakeOn: false,
   _musicTimer: null,
   _bar: 0,
 
@@ -14,11 +17,18 @@ const Sfx = {
       const s = JSON.parse(localStorage.getItem('sb_audio') || '{}');
       if (typeof s.sfx === 'boolean') this.sfxOn = s.sfx;
       if (typeof s.music === 'boolean') this.musicOn = s.music;
+      if (typeof s.shake === 'boolean') this.shakeOn = s.shake;
     } catch (e) { /* fresh browser, defaults stand */ }
   },
 
   saveSettings() {
-    localStorage.setItem('sb_audio', JSON.stringify({ sfx: this.sfxOn, music: this.musicOn }));
+    localStorage.setItem('sb_audio',
+      JSON.stringify({ sfx: this.sfxOn, music: this.musicOn, shake: this.shakeOn }));
+  },
+
+  toggleShake() {
+    this.shakeOn = !this.shakeOn;
+    this.saveSettings();
   },
 
   toggleSfx() {

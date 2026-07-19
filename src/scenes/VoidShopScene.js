@@ -12,6 +12,7 @@ class VoidShopScene extends Phaser.Scene {
     this.run = this.registry.get('run');
     if (!this.run.voidWeapons) this.run.voidWeapons = {};   // runs older than the event
     if (this.run.voidCredits === undefined) this.run.voidCredits = 0;
+    if (!this.run.voidUnlocked) this.run.voidUnlocked = {}; // weapons already paid for (switch is free after)
     if (!this.run.ownedPets) this.run.ownedPets = [];
     if (!this.run.ownedDeps) this.run.ownedDeps = [];
 
@@ -81,34 +82,70 @@ class VoidShopScene extends Phaser.Scene {
       this.refresh();
     });
 
-    // ---- the three void weapons ----
+    // ---- the three void weapons — exclusive pick: buying one replaces the
+    // ship's whole slot loadout. The other two aren't gone for good though —
+    // SWITCH carries the current level over to the new weapon. ----
+    const chosen = voidWeaponChosen(this.run);
     Object.keys(VOID_WEAPONS).forEach((key, i) => {
       const s = VOID_WEAPONS[key];
       const lv = voidWpnLevel(this.run, key);
       const owned = lv > 0;
       const evolved = owned && voidWpnPower(lv) >= VOID_EVO_POWER;
+      const switchable = !owned && chosen;
       const css = '#' + s.color.toString(16).padStart(6, '0');
       const x = ox + 190 + i * 290, y = 235;
 
       D(this.add.rectangle(x, y, 270, 195, evolved ? 0x1c1424 : 0x111111)
-        .setStrokeStyle(evolved ? 3 : 1, s.color, evolved ? 1 : 0.7));
+        .setStrokeStyle(evolved ? 3 : 1, s.color, switchable ? 0.5 : 0.7));
       D(this.add.text(x, y - 78, evolved ? s.evoName : s.name, {
         fontFamily: 'monospace', fontSize: '14px', color: css, fontStyle: 'bold'
       }).setOrigin(0.5));
       D(this.add.text(x, y - 40, s.desc, {
-        fontFamily: 'monospace', fontSize: '10px', color: '#cccccc',
+        fontFamily: 'monospace', fontSize: '10px', color: switchable ? '#999999' : '#cccccc',
         align: 'center', wordWrap: { width: 250 }
       }).setOrigin(0.5));
 
-      if (!owned) {
-        const buy = D(this.add.rectangle(x, y + 55, 190, 30, 0x1a1024)
+      if (switchable) {
+        const curLv = voidWpnLevel(this.run, chosen);
+        // first switch to a weapon costs the void-credit price gap vs the
+        // current one (only when the new one is pricier); free forever after
+        const cost = this.run.voidUnlocked[key]
+          ? 0 : Math.max(0, s.price - VOID_WEAPONS[chosen].price);
+        const btn = D(this.add.rectangle(x, y + 42, 220, 44, 0x1a1024)
+          .setStrokeStyle(1, s.color, 0.8).setInteractive({ useHandCursor: true }));
+        D(this.add.text(x, y + 34,
+          'SWITCH — carry over LV' + curLv + (cost ? ' · ' + cost + ' VOID' : ' · FREE'), {
+          fontFamily: 'monospace', fontSize: '12px', color: css, fontStyle: 'bold'
+        }).setOrigin(0.5));
+        D(this.add.text(x, y + 52, 'drops ' + VOID_WEAPONS[chosen].name + ' progress', {
+          fontFamily: 'monospace', fontSize: '9px', color: '#e3242b'
+        }).setOrigin(0.5));
+        btn.on('pointerdown', () => {
+          if (!this.spend(cost)) return;   // 0-cost always succeeds
+          this.run.voidUnlocked[key] = true;
+          const carryLv = this.run.voidWeapons[chosen] || 0;
+          delete this.run.voidWeapons[chosen];
+          this.run.voidWeapons[key] = carryLv;
+          Sfx.buy();
+          this.refresh();
+        });
+      } else if (!owned) {
+        const buy = D(this.add.rectangle(x, y + 42, 220, 44, 0x1a1024)
           .setStrokeStyle(1, 0xa85cf0).setInteractive({ useHandCursor: true }));
-        D(this.add.text(x, y + 55, 'BUY — ' + s.price + ' VOID', {
+        D(this.add.text(x, y + 36, 'BUY — ' + s.price + ' VOID', {
           fontFamily: 'monospace', fontSize: '12px', color: '#a85cf0', fontStyle: 'bold'
+        }).setOrigin(0.5));
+        D(this.add.text(x, y + 52, 'replaces your weapon loadout', {
+          fontFamily: 'monospace', fontSize: '9px', color: '#e3242b'
         }).setOrigin(0.5));
         buy.on('pointerdown', () => {
           if (!this.spend(s.price)) return;
           this.run.voidWeapons[key] = 1;
+          this.run.voidUnlocked[key] = true;   // paid once, free to switch back to later
+          // the void weapon takes over the ship entirely — old slot
+          // weapons are gone, only this one "slot" remains
+          this.run.weapons = [];
+          this.run.active = 0;
           Sfx.buy();
           this.refresh();
         });

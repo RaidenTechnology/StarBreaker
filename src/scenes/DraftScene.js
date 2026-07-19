@@ -24,22 +24,37 @@ class DraftScene extends Phaser.Scene {
       const x = w / 2 + (i - (cards.length - 1) / 2) * 260, y = h / 2 + 10;
       const stacks = draftCount(this.run, d.id);
 
-      const card = this.add.rectangle(x, y, 230, 150, 0x151022)
-        .setStrokeStyle(2, 0xa85cf0)
+      // evolved cards get their own gold frame — a maxed card paying off
+      // should be visibly a different kind of pick, not another purple one
+      const evo = !!d.evoOf;
+      const idle = evo ? 0x241d0e : 0x151022;
+      const hover = evo ? 0x3a2f14 : 0x241a38;
+
+      const card = this.add.rectangle(x, y, 230, 150, idle)
+        .setStrokeStyle(evo ? 3 : 2, evo ? 0xf5c542 : 0xa85cf0)
         .setInteractive({ useHandCursor: true });
-      card.on('pointerover', () => card.setFillStyle(0x241a38));
-      card.on('pointerout', () => card.setFillStyle(0x151022));
+      card.on('pointerover', () => card.setFillStyle(hover));
+      card.on('pointerout', () => card.setFillStyle(idle));
       card.on('pointerup', () => this.pick(d));
 
+      if (evo) {
+        const badge = this.add.text(x, y - 62, '★ EVOLUTION ★', {
+          fontFamily: 'monospace', fontSize: '11px', color: '#f5c542', fontStyle: 'bold'
+        }).setOrigin(0.5);
+        this.tweens.add({ targets: badge, alpha: 0.4, duration: 700, yoyo: true, repeat: -1 });
+      }
+
       this.add.text(x, y - 40, d.name, {
-        fontFamily: 'monospace', fontSize: '16px', color: '#f2f2f2', fontStyle: 'bold'
+        fontFamily: 'monospace', fontSize: '16px',
+        color: evo ? '#f5c542' : '#f2f2f2', fontStyle: 'bold'
       }).setOrigin(0.5);
       this.add.text(x, y - 10, d.desc, {
         fontFamily: 'monospace', fontSize: '12px', color: '#cccccc',
         wordWrap: { width: 210 }, align: 'center'
       }).setOrigin(0.5);
-      this.add.text(x, y + 45, 'LV ' + stacks + ' / ' + d.max, {
-        fontFamily: 'monospace', fontSize: '11px', color: '#a85cf0'
+      this.add.text(x, y + 45,
+        evo ? 'evolved from ' + draftById(d.evoOf).name : 'LV ' + stacks + ' / ' + d.max, {
+        fontFamily: 'monospace', fontSize: '11px', color: evo ? '#f5c542' : '#a85cf0'
       }).setOrigin(0.5);
     });
 
@@ -57,6 +72,11 @@ class DraftScene extends Phaser.Scene {
     if (!this.run.draftPicks) this.run.draftPicks = {};
     this.run.draftPicks[d.id] = draftCount(this.run, d.id) + 1;
     if (d.id === 'd_maxhp') this.run.hp += 15;   // plating also heals on pickup
+    // The draft freezes combat mid-fight. A bullet already in flight when the
+    // overlay opened resolves the instant it closes, so players were dying to
+    // a shot they never had a chance to react to. Hand back a short grace.
+    const gs = this.scene.get('Game');
+    if (gs) gs.invulnUntil = gs.time.now + DRAFT_GRACE_MS;
     this.close(true);
   }
 

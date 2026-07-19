@@ -24,12 +24,16 @@ class SettingsScene extends Phaser.Scene {
       Sfx.blip();   // audible only when turning ON — instant feedback
       this.updateRows();
     });
-    this.musicRow = this.makeRow(h / 2 + 10, () => {
+    this.musicRow = this.makeRow(h / 2 - 0, () => {
       Sfx.toggleMusic();
       this.updateRows();
     });
+    this.shakeRow = this.makeRow(h / 2 + 50, () => {
+      Sfx.toggleShake();
+      this.updateRows();
+    });
 
-    this.add.text(w / 2, h / 2 + 90, '[ CLOSE ]', {
+    this.add.text(w / 2, h / 2 + 110, '[ CLOSE ]', {
       fontFamily: 'monospace', fontSize: '18px', color: '#e3242b', fontStyle: 'bold'
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
       .on('pointerup', () => this.close());
@@ -59,6 +63,9 @@ class SettingsScene extends Phaser.Scene {
     this.musicRow.label.setText('MUSIC:     ' + (Sfx.musicOn ? 'ON' : 'OFF'))
       .setColor(Sfx.musicOn ? '#58d858' : '#888888');
     this.musicRow.rect.setStrokeStyle(1, Sfx.musicOn ? 0x58d858 : 0x666666);
+    this.shakeRow.label.setText('SCREEN SHAKE:  ' + (Sfx.shakeOn ? 'ON' : 'OFF'))
+      .setColor(Sfx.shakeOn ? '#58d858' : '#888888');
+    this.shakeRow.rect.setStrokeStyle(1, Sfx.shakeOn ? 0x58d858 : 0x666666);
   }
 
   close() {

@@ -33,8 +33,14 @@ class TurretScene extends Phaser.Scene {
     xBtn.on('pointerup', () => this.close());
 
     this.dynObjs = [];
+    this.scrollX = 0;
     this.input.keyboard.on('keydown-Y', () => this.close());
     this.input.keyboard.on('keydown-ESC', () => this.close());
+    // mouse wheel scrolls the deployable row sideways (more cards than fit)
+    this.input.on('wheel', (ptr, objs, dx, dy) => {
+      this.scrollX = Phaser.Math.Clamp(this.scrollX - (dy + dx) * 0.5, this.minScrollX || 0, 0);
+      this.refresh();
+    });
 
     // gate: shop turret bay must be maxed first
     this.unlocked = (this.run.turret || 0) >= TURRETS.length;
@@ -96,11 +102,21 @@ class TurretScene extends Phaser.Scene {
     // row was authored for 960 wide — center it on wider (mobile) screens
     const ox = Math.round((this.scale.width - 960) / 2);
     // void-only deployables hide until bought in the void bazaar [V]
-    Object.keys(DEPLOYABLES).filter(k =>
-      !DEPLOYABLES[k].voidOnly || this.run.ownedDeps.includes(k)
-    ).forEach((key, i) => {
+    const keys = Object.keys(DEPLOYABLES).filter(k =>
+      !DEPLOYABLES[k].voidOnly || this.run.ownedDeps.includes(k));
+    // how far left the row may scroll so the last card can reach the screen
+    const rowRight = ox + 190 + (keys.length - 1) * 290 + 145;
+    this.minScrollX = Math.min(0, this.scale.width - 40 - rowRight);
+    this.scrollX = Phaser.Math.Clamp(this.scrollX, this.minScrollX, 0);
+    // scroll hint when the row overflows
+    if (this.minScrollX < 0) {
+      D(this.add.text(this.scale.width / 2, this.scale.height - 24, '‹ scroll ›', {
+        fontFamily: 'monospace', fontSize: '12px', color: '#555555'
+      }).setOrigin(0.5));
+    }
+    keys.forEach((key, i) => {
       const spec = DEPLOYABLES[key];
-      const x = ox + 190 + i * 290, y = 280;
+      const x = ox + 190 + i * 290 + this.scrollX, y = 280;
       const owned = this.run.ownedDeps.includes(key);
       const lv = depLevel(this.run, key);
       const css = '#' + spec.color.toString(16).padStart(6, '0');

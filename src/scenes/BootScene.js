@@ -184,6 +184,16 @@ class BootScene extends Phaser.Scene {
     g.generateTexture('icon_railgun', 36, 24);
     g.clear();
 
+    // ---- void spear: the exclusive weapon-slot icon once a Void Bazaar
+    // weapon is bought (tinted per void-weapon color at display time)
+    g.fillStyle(0xcccccc).fillRect(2, 10, 24, 4);               // shaft
+    g.fillStyle(0xaaaaaa).fillRect(4, 8, 3, 8);                 // grip wrap
+    g.fillStyle(0xbbbbbb).fillRect(24, 9, 5, 6);                // socket
+    g.fillStyle(0xffffff).fillTriangle(28, 5, 36, 12, 28, 19);  // spearhead
+    g.fillStyle(0xffffff, 0.55).fillTriangle(29, 9, 33, 12, 29, 15); // blade highlight
+    g.generateTexture('icon_void_spear', 36, 24);
+    g.clear();
+
     // ---- asteroid: irregular gray polygon, 48x48 (scaled per level)
     const pts = [];
     const n = 10;

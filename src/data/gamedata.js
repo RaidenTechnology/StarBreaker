@@ -14,7 +14,7 @@ const RARITIES = [
 
 const WEAPON_TYPES = {
   pistol:  { name: 'PISTOL',  price: 40,  damage: 2, fireRate: 320, bulletSpeed: 560, count: 1, spread: 0,    bulletKey: 'b_pistol',  iconKey: 'icon_pistol' },
-  smg:     { name: 'SMG',     price: 90,  damage: 1, fireRate: 110, bulletSpeed: 640, count: 1, spread: 0.07, bulletKey: 'b_smg',     iconKey: 'icon_smg' },
+  smg:     { name: 'SMG',     price: 90,  damage: 1, fireRate: 169, bulletSpeed: 640, count: 1, spread: 0.07, bulletKey: 'b_smg',     iconKey: 'icon_smg' },
   shotgun: { name: 'SHOTGUN', price: 110, damage: 1, fireRate: 650, bulletSpeed: 500, count: 5, spread: 0.42, bulletKey: 'b_shotgun', iconKey: 'icon_shotgun' },
   railgun: { name: 'RAILGUN', price: 150, damage: 6, fireRate: 820, bulletSpeed: 980, count: 1, spread: 0,    bulletKey: 'b_railgun', iconKey: 'icon_railgun' }
 };
@@ -85,16 +85,23 @@ const SKILLS = [
   { id: 'vs_pirate',     tier: 11, col: 1,  name: 'SHIP HUNTER',    desc: '+20% dmg to pirates / lv',    reqBroken: 1150, costs: [20000, 50000, 120000], req: 'orbital' },
   // tier 12 — capstone
   { id: 'executioner',   tier: 12, col: 0,  name: 'EXECUTIONER',    desc: 'execute foes under 5/10/20% HP', reqBroken: 1400, costs: [50000, 150000, 400000], req: 'vs_boss' },
+  // ---- STAGE IV (tier 13+) ----
+  // Prices here are DELIBERATELY in the millions. Late NIGHTMARE income used
+  // to run to the billions while the top of the tree still cost six figures,
+  // so the whole stage cleared itself in a couple of floors. Together with
+  // the per-payout income cap (see capPayout) this stage is now the long
+  // grind it was supposed to be.
   // tier 13 — gunplay tuning
-  { id: 'atk_speed',     tier: 13, col: -1, name: 'ATTACK SPEED',   desc: '+5% fire rate / lv',          reqBroken: 1500, costs: [40000, 90000, 180000, 350000, 600000] },
-  { id: 'ability_haste', tier: 13, col: 0,  name: 'ABILITY HASTE',  desc: '-8% ability cooldown / lv',   reqBroken: 1550, costs: [60000, 140000, 300000], req: 'shockwave' },
-  { id: 'bullet_size',   tier: 13, col: 1,  name: 'BULLET MASS',    desc: '+10% bullet size / lv',       reqBroken: 1500, costs: [40000, 90000, 180000] },
+  { id: 'atk_speed',     tier: 13, col: -1, name: 'ATTACK SPEED',   desc: '+5% fire rate / lv',          reqBroken: 1500, costs: [250000, 600000, 1200000, 2400000, 4500000] },
+  { id: 'ability_haste', tier: 13, col: 0,  name: 'ABILITY HASTE',  desc: '-8% ability cooldown / lv',   reqBroken: 1550, costs: [400000, 900000, 2000000], req: 'shockwave' },
+  { id: 'bullet_size',   tier: 13, col: 1,  name: 'BULLET MASS',    desc: '+10% bullet size / lv',       reqBroken: 1500, costs: [250000, 600000, 1200000] },
   // tier 14 — void weapon mastery: LOCKED until the weapon itself is owned
-  { id: 'vw_spear',      tier: 14, col: -1, name: 'SPEAR ATTUNEMENT',  desc: '+15% VOID SPEAR dmg / lv',  reqBroken: 1650, costs: [80000, 180000, 400000], reqVoid: 'spear' },
-  { id: 'ability_power', tier: 14, col: 0,  name: 'ABILITY POWER',     desc: '+15% ability damage / lv',  reqBroken: 1700, costs: [80000, 180000, 400000], req: 'ability_haste' },
-  { id: 'vw_light',      tier: 14, col: 1,  name: 'LIGHT ATTUNEMENT',  desc: '+15% LIGHT WANDERER dmg / lv', reqBroken: 1650, costs: [80000, 180000, 400000], reqVoid: 'light' },
+  { id: 'vw_spear',      tier: 14, col: -1, name: 'SPEAR ATTUNEMENT',  desc: '+15% VOID SPEAR dmg / lv',  reqBroken: 1650, costs: [500000, 1200000, 2500000], reqVoid: 'spear' },
+  { id: 'ability_power', tier: 14, col: 0,  name: 'ABILITY POWER',     desc: '+15% ability damage / lv',  reqBroken: 1700, costs: [500000, 1200000, 2500000], req: 'ability_haste' },
+  { id: 'vw_light',      tier: 14, col: 1,  name: 'LIGHT ATTUNEMENT',  desc: '+15% LIGHT WANDERER dmg / lv', reqBroken: 1650, costs: [500000, 1200000, 2500000], reqVoid: 'light' },
   // tier 15 — the far end of the tree
-  { id: 'vw_meteor',     tier: 15, col: 0,  name: 'METEOR ATTUNEMENT', desc: '+15% ASTRONOMIC dmg / lv',  reqBroken: 1800, costs: [100000, 220000, 500000], reqVoid: 'meteor' }
+  { id: 'phase_core',    tier: 15, col: -1, name: 'PHASE CORE',        desc: '+5% dodge chance / lv',     reqBroken: 1750, costs: [300000, 700000, 1500000, 3000000, 6000000], req: 'ability_power' },
+  { id: 'vw_meteor',     tier: 15, col: 0,  name: 'METEOR ATTUNEMENT', desc: '+15% ASTRONOMIC dmg / lv',  reqBroken: 1800, costs: [700000, 1600000, 3500000], reqVoid: 'meteor' }
 ];
 
 // EXECUTIONER — instant-kill threshold (fraction of max HP) per skill level
@@ -104,7 +111,8 @@ const EXECUTE_PCT = [0.05, 0.10, 0.20];
 // kind: 'rock' | 'pirate' | 'boss' — every damage source funnels through this.
 function targetMult(run, kind) {
   if (kind === 'rock') return 1 + 0.20 * skillLevel(run, 'vs_rock') + 0.20 * draftCount(run, 'd_vs_rock');
-  if (kind === 'boss') return 1 + 0.20 * skillLevel(run, 'vs_boss') + 0.25 * draftCount(run, 'd_vs_boss');
+  if (kind === 'boss') return 1 + 0.20 * skillLevel(run, 'vs_boss') + 0.25 * draftCount(run, 'd_vs_boss')
+    + 0.60 * draftCount(run, 'e_vs_boss');                                        // GODSLAYER
   return 1 + 0.20 * skillLevel(run, 'vs_pirate') + 0.20 * draftCount(run, 'd_vs_pirate');
 }
 
@@ -166,7 +174,7 @@ const PETS = {
   guard:     { name: 'GUARD-BOT',     price: 80000,  color: 0x35e0d0, desc: 'docked · shield pulses' },
   // event pet — sold in the void bazaar for VOID credits, never in the Pet Bay
   dragon:    { name: 'VOID DRAGON',   price: 0, voidOnly: true, color: 0xa85cf0,
-               desc: 'rapid volleys at 2x your fire rate · rends void guests' }
+               desc: '5 heavy rounds per burst · levels: rate + damage' }
 };
 
 // pet levels: bought in the Pet Bay — faster, harder-hitting, better healing
@@ -185,7 +193,7 @@ const DEPLOYABLES = {
   mender: { name: 'MENDER TURRET', price: 70000, color: 0x58d858, desc: 'heals you while you stay near' },
   // event deployable — void bazaar exclusive (VOID credits)
   voidspin: { name: 'VOID TRIGGER', price: 0, voidOnly: true, color: 0xa85cf0,
-              desc: 'every 5s: spins a full-circle rapid volley' }
+              desc: 'heavy full-circle volley · levels: rate + damage' }
 };
 
 function depLevel(run, key) {
@@ -196,18 +204,45 @@ function depLvPrice(lv) {
   return Math.round(10000 * Math.pow(1.5, lv - 1));
 }
 
-// ---------- session persistence ----------
-// sessionStorage: survives F5, wiped when the tab/browser closes —
-// every launch from a fresh tab starts over on VERY EASY.
-function saveRun(run) {
-  try { sessionStorage.setItem('sb_run', JSON.stringify(run)); } catch (e) {}
+// ---------- run persistence ----------
+// localStorage under a VERSIONED key: the climb survives closing the tab.
+// It used to be sessionStorage, which meant a player who shut the browser
+// lost their skill tree, evolved weapons and pets — an hour of progress
+// thrown away by a tab close, in a game whose whole shape is a long climb.
+//
+// Daily expeditions save to their OWN slot, so starting one never clobbers
+// the main run you have parked mid-climb.
+const RUN_KEY = 'sb_run_v1';
+const DAILY_RUN_KEY = 'sb_daily_run_v1';
+
+function runKey(run) {
+  return (run && run.daily) ? DAILY_RUN_KEY : RUN_KEY;
 }
 
-function loadRun() {
+function saveRun(run) {
+  try { localStorage.setItem(runKey(run), JSON.stringify(run)); } catch (e) {}
+}
+
+function loadRun(daily) {
   try {
-    const s = sessionStorage.getItem('sb_run');
-    return s ? JSON.parse(s) : null;
+    const s = localStorage.getItem(daily ? DAILY_RUN_KEY : RUN_KEY);
+    if (s) return JSON.parse(s);
+    // one-time rescue: a run parked in the old sessionStorage slot by a
+    // previous version is still live in this tab — carry it over
+    if (!daily) {
+      const old = sessionStorage.getItem('sb_run');
+      if (old) {
+        localStorage.setItem(RUN_KEY, old);
+        sessionStorage.removeItem('sb_run');
+        return JSON.parse(old);
+      }
+    }
+    return null;
   } catch (e) { return null; }
+}
+
+function clearRun(daily) {
+  try { localStorage.removeItem(daily ? DAILY_RUN_KEY : RUN_KEY); } catch (e) {}
 }
 
 // dev/test presets — harmless in production (params absent):
@@ -326,8 +361,20 @@ function spaceTheme(d) {
   return SPACE_THEMES[Math.min(d, SPACE_THEMES.length - 1)];
 }
 
-// Bosses guard every 4th floor; dying to one drops you a floor down
-function isBossLevel(lv) {
+// Bosses guard every 4th floor — EXCEPT on VERY EASY, which stays
+// boss-free until floor 16. A floor-4 dreadnought lands on a player who is
+// still on the starting pistol: it has ~144 HP behind a shield and hits for
+// ~29 of their ~100 hull, so the difficulty named VERY EASY was killing
+// first-time players before they had a build to fight with (player report).
+// Floors 4/8/12 there now just advance; the ladder is unchanged elsewhere.
+// The daily expedition gets the same grace at EVERY difficulty: it is a
+// ONE-LIFE run, and a floor-4 dreadnought would end most attempts before
+// the day's build existed.
+const VERY_EASY_FIRST_BOSS = 16;
+
+function isBossLevel(lv, run) {
+  const graced = ((run && run.difficulty) || 0) === 0 || !!(run && run.daily);
+  if (graced && lv < VERY_EASY_FIRST_BOSS) return false;
   return lv % 4 === 0;
 }
 
@@ -357,7 +404,9 @@ function asteroidsNeeded(lv) {
   return 6 + lv * 2;
 }
 
-function newRun() {
+// the untouched starting state — newRun() layers meta upgrades on top,
+// newDailyRun() layers the day's seeded modifiers on top
+function baseRun() {
   return {
     credits: 0,
     voidCredits: 0,            // Guests of the Void event currency
@@ -395,12 +444,40 @@ function newRun() {
     bossKills: 0,
     chestsOpened: 0,
     colTier: {},               // claimed collection tier per track
+    // run log — feeds the wreck screen and the persistent records
+    deepestFloor: 1,           // high-water mark (level resets to 1 on death)
+    lifeKills: 0,              // kills since the last wreck
+    lifeBossKills: 0,
+    startedAt: Date.now(),
+    // daily expedition: null on a normal run, else the UTC day key
+    daily: null,
+    dailyMods: null,
     // per-floor state
     sector: 'safe',
     floorEvent: null,
     bountyPending: false,
     bountyBought: 0           // escalates bounty price within a life (anti-farm)
   };
+}
+
+// a normal run, stamped with everything the CORE FORGE has bought
+function newRun() {
+  return applyMetaUpgrades(baseRun());
+}
+
+// TODAY'S EXPEDITION: one seeded run per UTC day, ONE LIFE, no forge
+// bonuses. The day's modifiers (starting weapon, a floor event that runs
+// the whole way, the sector you're locked into) come from the seed.
+function newDailyRun() {
+  const key = todayKey();
+  const mods = dailyModifiers(key);
+  const run = baseRun();
+  run.daily = key;
+  run.dailyMods = mods;
+  run.weapons = [{ type: mods.wpn, rarity: 0, level: 1 }];
+  run.sector = mods.sector;
+  run.floorEvent = mods.event;
+  return run;
 }
 
 // bounty beacon price: base scales with floor, +25% compounding per purchase
@@ -422,8 +499,7 @@ function reforgePrice(w) {
 }
 
 function rollReforge() {
-  const k = Object.keys(REFORGES);
-  return k[Math.floor(Math.random() * k.length)];
+  return RNG.pick(Object.keys(REFORGES));
 }
 
 // evolution: weapon at LV10+ paired with its signature skill transforms
@@ -466,14 +542,43 @@ const DRAFTS = [
   { id: 'd_xp',      name: 'DATA CORE',    desc: '+25% XP gain',          max: 3 },
   { id: 'd_side',    name: 'SIDE CANNON',  desc: 'extra angled shot',     max: 2 },
   { id: 'd_shield',  name: 'FORCEFIELD',   desc: '1-hit shield every 18s', max: 2 },
+  { id: 'd_dodge',   name: 'PHASE SHIFT',  desc: '8% chance to dodge a hit', max: 5 },
   { id: 'd_drone',   name: 'ORBIT DRONE',  desc: 'orbiting drone shoots',  max: 3 },
   { id: 'd_ricochet', name: 'RICOCHET',    desc: '20% bullets survive a hit', max: 2 },
   { id: 'd_pets',    name: 'PET OVERDRIVE', desc: 'pets +30% dmg & speed', max: 3 },
   { id: 'd_turret',  name: 'TURRET AMP',   desc: 'deployables +30% effect', max: 3 },
   { id: 'd_vs_rock',   name: 'ROCK CRUSHER', desc: '+20% dmg to asteroids', max: 3 },
   { id: 'd_vs_pirate', name: 'PIRATE BANE',  desc: '+20% dmg to pirates',   max: 3 },
-  { id: 'd_vs_boss',   name: 'TITANFALL',    desc: '+25% dmg to bosses',    max: 3 }
+  { id: 'd_vs_boss',   name: 'TITANFALL',    desc: '+25% dmg to bosses',    max: 3 },
+
+  // ---- EVOLVED CARDS ----
+  // A maxed card unlocks its evolution, which then enters the draft pool as
+  // a one-off pick. They are meant to feel like a payoff, not another +10%:
+  // each one changes the shape of what the base card did.
+  { id: 'e_dmg',      evoOf: 'd_dmg',      name: 'SINGULARITY CORE', desc: 'EVOLVED · +50% damage',            max: 1 },
+  { id: 'e_crit',     evoOf: 'd_crit',     name: 'DEATH MATRIX',     desc: 'EVOLVED · crits hit x3, +15% rate', max: 1 },
+  { id: 'e_dodge',    evoOf: 'd_dodge',    name: 'PHASE WALKER',     desc: 'EVOLVED · +15% dodge · dodges heal', max: 1 },
+  { id: 'e_regen',    evoOf: 'd_regen',    name: 'NANO SWARM',       desc: 'EVOLVED · +5 HP every 3s',         max: 1 },
+  { id: 'e_ricochet', evoOf: 'd_ricochet', name: 'CHAIN REACTION',   desc: 'EVOLVED · 70% bullets ricochet',   max: 1 },
+  { id: 'e_side',     evoOf: 'd_side',     name: 'BROADSIDE',        desc: 'EVOLVED · +2 more angled shots',   max: 1 },
+  { id: 'e_drone',    evoOf: 'd_drone',    name: 'DRONE SWARM',      desc: 'EVOLVED · +2 orbiting drones',     max: 1 },
+  { id: 'e_shield',   evoOf: 'd_shield',   name: 'AEGIS FIELD',      desc: 'EVOLVED · shield every 6s',        max: 1 },
+  { id: 'e_vs_boss',  evoOf: 'd_vs_boss',  name: 'GODSLAYER',        desc: 'EVOLVED · +60% dmg to bosses',     max: 1 },
+  { id: 'e_credits',  evoOf: 'd_credits',  name: 'MIDAS SCANNER',    desc: 'EVOLVED · +60% credits',           max: 1 },
+  { id: 'e_xp',       evoOf: 'd_xp',       name: 'NEURAL LINK',      desc: 'EVOLVED · +75% XP gain',           max: 1 }
 ];
+
+function draftById(id) {
+  return DRAFTS.find(d => d.id === id);
+}
+
+// an evolution is offerable only once its base card is fully stacked
+function draftAvailable(run, d) {
+  if (draftCount(run, d.id) >= d.max) return false;
+  if (!d.evoOf) return true;
+  const base = draftById(d.evoOf);
+  return !!base && draftCount(run, d.evoOf) >= base.max;
+}
 
 function draftCount(run, id) {
   return (run.draftPicks || {})[id] || 0;
@@ -484,8 +589,12 @@ function draftXpNeeded(lv) {
 }
 
 function rollDraftCards(run, n) {
-  const pool = DRAFTS.filter(d => draftCount(run, d.id) < d.max)
-    .slice().sort(() => Math.random() - 0.5);
+  // evolutions are drawn FIRST when they're ready — an unlocked evolution
+  // that sat behind a shuffle for ten level-ups would never feel like a
+  // reward for maxing the card
+  const ready = DRAFTS.filter(d => d.evoOf && draftAvailable(run, d));
+  const rest = RNG.shuffle(DRAFTS.filter(d => !d.evoOf && draftAvailable(run, d)));
+  const pool = RNG.shuffle(ready).concat(rest);
   return pool.slice(0, Math.min(n, pool.length));
 }
 
@@ -493,8 +602,8 @@ function rollDraftCards(run, n) {
 
 const SECTORS = {
   safe:  { name: 'SAFE SECTOR',   css: '#58d858', color: 0x58d858, reward: 1,   hpMult: 1, dmgMult: 1,   cap: 0, penalty: 0.5,  desc: 'standard rewards\nstandard pirates\ndeath costs 50%' },
-  risky: { name: 'DANGER SECTOR', css: '#f5c542', color: 0xf5c542, reward: 2,   hpMult: 2, dmgMult: 1.5, cap: 2, penalty: 0.65, desc: 'x2 credits\npirates: x2 HP · x1.5 dmg\ndeath costs 65%' },
-  death: { name: 'DEATH SECTOR',  css: '#e3242b', color: 0xe3242b, reward: 3.5, hpMult: 4, dmgMult: 3,   cap: 4, penalty: 1,    desc: 'x3.5 credits\npirates: x4 HP · x3 dmg\ndeath costs EVERYTHING' }
+  risky: { name: 'DANGER SECTOR', css: '#f5c542', color: 0xf5c542, reward: 2,   hpMult: 2, dmgMult: 1.5, cap: 2, penalty: 0.5,  desc: 'x2 credits\npirates: x2 HP · x1.5 dmg\ndeath costs 50%' },
+  death: { name: 'DEATH SECTOR',  css: '#e3242b', color: 0xe3242b, reward: 3.5, hpMult: 4, dmgMult: 3,   cap: 4, penalty: 0.5,  desc: 'x3.5 credits\npirates: x4 HP · x3 dmg\ndeath costs 50%' }
 };
 
 const FLOOR_EVENTS = [
@@ -530,21 +639,53 @@ const VOID_EXCHANGE = { vc: 10, cr: 25000 };    // credit exchange rate
 // bought and leveled with VOID credits only. POWER = level x100; at POWER 2000
 // (LV20) the weapon EVOLVES into its final form. They out-damage slot weapons
 // on purpose: this is the event's endgame chase gear.
+// each weapon also carries a passive defensive trait that only matters
+// against Guests of the Void — the event's own threat, answered by the
+// event's own gear:
+//   spear  — a 1-hit ward that blocks the next Guest hit, recharging on cd
+//   light  — flat %dmg reduction from Guest attacks (guestDef)
+//   meteor — one full-HP revive if a Guest lands the killing blow
+// defHp is a permanent %max-HP bonus, all three, applied while equipped.
 const VOID_WEAPONS = {
   spear:  { name: 'VOID SPEAR', evoName: 'VOID SOVEREIGN', price: 40, color: 0xa85cf0,
             cd: 2000, arc: 120, evoArc: 360, range: 240, base: 14, perLv: 7,
-            desc: '120° cone slash every 2s\nEVO: full-circle sweep' },
+            defHp: 0.30, ward: true,
+            desc: '120° cone slash every 2s\nEVO: full-circle sweep\n'
+              + 'WARD: blocks the next Guest hit (2s cd) · +30% max HP' },
   light:  { name: 'LIGHT WANDERER', evoName: 'LIGHT MONARCH', price: 60, color: 0xfff0a0,
             cd: 1000, arc: 100, evoArc: 360, range: 300, base: 10, perLv: 5, waves: 4,
-            desc: '4 light waves / second\nEVO: every 5th volley rings 360°' },
+            defHp: 0.45, guestDef: 50,
+            desc: '4 light waves / second\nEVO: every 5th volley rings 360°\n'
+              + '−50% dmg taken from Guests · +45% max HP' },
   meteor: { name: 'ASTRONOMIC WANDERER', evoName: 'ASTRONOMIC HUNTER', price: 80, color: 0xff8830,
             cd: 1000, delay: 2000, radius: 90, evoRadius: 120, base: 20, perLv: 9,
-            desc: 'meteor strikes + radiation melt\nEVO: twin meteors, bigger' }
+            defHp: 0.25, guestRevive: true,
+            desc: 'meteor strikes + radiation melt\nEVO: twin meteors, bigger\n'
+              + 'REBIRTH: full-HP revive if a Guest kills you · +25% max HP' }
 };
 const VOID_EVO_POWER = 2000;
 
 function voidWpnLevel(run, key) {
   return (run.voidWeapons || {})[key] || 0;      // 0 = not owned
+}
+
+// the void weapons are an exclusive pick — owning one locks out the other
+// two, and it takes over the ship's weapon loadout entirely
+function voidWeaponChosen(run) {
+  const vw = run.voidWeapons || {};
+  return Object.keys(vw).find(k => vw[k] > 0) || null;
+}
+
+// permanent %max-HP bonus from the equipped void weapon (0 if none chosen)
+function voidWeaponHpBonus(run) {
+  const key = voidWeaponChosen(run);
+  return key ? (VOID_WEAPONS[key].defHp || 0) : 0;
+}
+
+// %dmg reduction against Guests of the Void specifically (LIGHT WANDERER)
+function voidGuestDefense(run) {
+  const key = voidWeaponChosen(run);
+  return key ? (VOID_WEAPONS[key].guestDef || 0) : 0;
 }
 
 function voidWpnPower(lv) {
@@ -555,10 +696,36 @@ function voidWpnLvPrice(lv) {
   return 5 + 3 * lv;                             // VOID credits per level
 }
 
+// ---------- void ascendancy ----------
+// Void armaments were bought with event currency and then fell behind the
+// ordinary weapon ladder, so nobody equipped them past the mid floors.
+// From HARD onward every floor compounds their damage AND their rate, so a
+// void loadout gets stronger exactly where the run gets meaner.
+const VOID_ASCEND_FROM = 3;      // HARD — "zordan sonraki her kat"
+const VOID_ASCEND_DMG = 0.15;
+const VOID_ASCEND_RATE = 0.15;
+
+// floors of compounding earned so far (0 below HARD)
+function voidAscendFloors(run) {
+  if ((run.difficulty || 0) < VOID_ASCEND_FROM) return 0;
+  return Math.max(0, (run.level || 1) - 1);
+}
+
+function voidAscendDmgMult(run) {
+  return Math.pow(1 + VOID_ASCEND_DMG, voidAscendFloors(run));
+}
+
+// cooldowns shrink as the rate bonus grows, with a floor so the effect
+// can't collapse to a zero-length cooldown deep into a run
+function voidAscendCd(run, cd) {
+  return Math.max(cd * 0.15, cd / Math.pow(1 + VOID_ASCEND_RATE, voidAscendFloors(run)));
+}
+
 function voidWpnDmg(run, key) {
   const s = VOID_WEAPONS[key], lv = voidWpnLevel(run, key);
   return (s.base + s.perLv * lv) * damageMult(run) * shipStats(run).dmgMult
-    * (1 + 0.15 * skillLevel(run, 'vw_' + key));    // attunement skill nodes
+    * (1 + 0.15 * skillLevel(run, 'vw_' + key))     // attunement skill nodes
+    * voidAscendDmgMult(run);                       // per-floor ascendancy
 }
 
 const VOID_DRAGON_PRICE = 120;                   // pet, VOID credits
@@ -651,6 +818,7 @@ function creditMult(run) {
   if ((run.ownedPets || []).includes('bomber')) m += 0.03;
   m += 0.02 * colTier(run, 'rocks');                        // collection bonus
   m += 0.15 * draftCount(run, 'd_credits');                 // in-run draft
+  m += 0.60 * draftCount(run, 'e_credits');                 // MIDAS SCANNER
   m *= SECTORS[run.sector || 'safe'].reward;                // sector risk multiplier
   m *= diffStats(run.difficulty || 0).reward;               // ascension multiplier
   if (run.floorEvent === 'goldrush') m *= 2;
@@ -682,6 +850,7 @@ function damageMult(run, weaponType) {
   if ((run.ownedPets || []).includes('sniper')) m += 0.03;
   m += 0.02 * colTier(run, 'pirates');                      // collection bonus
   m += 0.15 * draftCount(run, 'd_dmg');                     // in-run draft
+  m += 0.50 * draftCount(run, 'e_dmg');                     // SINGULARITY CORE
   if (weaponType) {
     m += 0.10 * skillLevel(run, 'weapon_damage');
     if (hasSkill(run, 'wpn_' + weaponType)) m += 0.25;
@@ -696,6 +865,16 @@ function damageMult(run, weaponType) {
 function defensePct(run) {
   return Math.min(75,
     Math.min(run.defense || 0, 60) + 3 * skillLevel(run, 'armor'));
+}
+
+// PHASE SHIFT draft: flat % chance to negate an incoming enemy hit entirely
+// Dodge comes from two independent ladders that stack: the PHASE SHIFT
+// draft card (5 levels x 8%) and the PHASE CORE skill node (5 levels x 5%),
+// so a build fully committed to both sits at 65% before the cap.
+function dodgeChance(run) {
+  return Math.min(0.75, 0.08 * draftCount(run, 'd_dodge')
+                      + 0.05 * skillLevel(run, 'phase_core')
+                      + 0.15 * draftCount(run, 'e_dodge'));   // PHASE WALKER
 }
 
 // scavenger skills multiply every rarity's drop chance
@@ -715,7 +894,7 @@ function treasureBonus(run) {
 // never drop. Returns rarity index or -1 for no drop. `boost` scales all
 // chances (enemy kills pass 2).
 function rollChestDrop(run, boost) {
-  const roll = Math.random() * 100;
+  const roll = RNG.rand() * 100;
   const m = chestFindMult(run) * (boost || 1);
   let acc = 0;
   for (let i = maxRarity(run); i >= 0; i--) {
@@ -728,10 +907,10 @@ function rollChestDrop(run, boost) {
 // One loot roll per chest — bigger rarity index, bigger numbers.
 function rollChestLoot(run, r) {
   // void-touched runs: a slice of chests pays VOID credits instead
-  if ((run.difficulty || 0) >= VOID_EVENT.minDiff && Math.random() < 0.10) {
+  if ((run.difficulty || 0) >= VOID_EVENT.minDiff && RNG.rand() < 0.10) {
     return { kind: 'void', amount: 2 + r, text: '+VOID ' + (2 + r), css: '#a85cf0' };
   }
-  const pick = Math.floor(Math.random() * 5);
+  const pick = Math.floor(RNG.rand() * 5);
   if (pick === 0) return { kind: 'heal',    amount: 20 + 8 * r, text: 'HP +' + (20 + 8 * r),       css: '#58d858' };
   if (pick === 1) return { kind: 'maxhp',   amount: 4 + 2 * r,  text: 'MAX HP +' + (4 + 2 * r),    css: '#58d858' };
   if (pick === 2) return { kind: 'defense', amount: 2 + r,      text: 'DEF +' + (2 + r) + '%',     css: '#4a9df8' };
@@ -774,7 +953,7 @@ function shipStats(run, tierOverride, typeOverride) {
     color: r.color,
     css: r.css,
     level: lv,
-    maxHp: Math.max(20, 100 + 20 * tier + t.hpBonus + 10 * (lv - 1)
+    maxHp: Math.round(Math.max(20, 100 + 20 * tier + t.hpBonus + 10 * (lv - 1)
       + (hasSkill(run, 'hulltech') ? 20 : 0)
       + (run.bonusHp || 0)
       + (run.turret ? (TURRETS[run.turret - 1].hp || 0) : 0)
@@ -782,14 +961,111 @@ function shipStats(run, tierOverride, typeOverride) {
       + ((run.ownedPets || []).includes('guard') ? 5 : 0)
       + 10 * colTier(run, 'bosses')                           // collection bonus
       + 25 * skillLevel(run, 'vitality')                      // VITALITY skill
-      + 15 * draftCount(run, 'd_maxhp')),                     // in-run draft
+      + 15 * draftCount(run, 'd_maxhp'))                      // in-run draft
+      * (1 + voidWeaponHpBonus(run))),                        // void weapon passive
     dmgMult: (1 + 0.15 * tier) * t.dmgMult * (1 + 0.05 * (lv - 1)),
     speed: (260 + 12 * tier + t.speedBonus) * (1 + 0.10 * draftCount(run, 'd_speed'))
   };
 }
 
+// ---------- void event hardware tuning ----------
+// VOID DRAGON: a burst of heavy rounds. Level buys rate + damage only.
+const DRAGON_VOLLEY = 5;              // rounds per burst
+const DRAGON_VOLLEY_GAP = 90;         // ms between rounds in a burst
+const DRAGON_BULLET_SCALE = 2.2;      // heavy slugs, not pinpricks
+// VOID TRIGGER turret: fixed ring size, level buys rate + damage only.
+const VOID_SPIN_ROUNDS = 16;
+const VOID_SPIN_BULLET_SCALE = 2.0;
+
+// ---------- brutal-tier hit weight ----------
+// Past HARD, hits are floored at a fraction of the player's MAX hull so the
+// static damage numbers can't fall behind a maxed-out ship.
+//
+// That floor used to be 100% on NIGHTMARE contact: a literal one-shot, and
+// because it was a floor (Math.max) it bypassed defense entirely — armor,
+// hull tiers and ARMOR PLATING all bought nothing above HARD.
+//
+// The floor was only half the story. The ordinary damage formula multiplies
+// by diffStats(d).dmg, which on NIGHTMARE is ~519x — a floor-20 pirate
+// already dealt far more than any hull could hold, so raising the hull or
+// lowering the floor changed nothing at all. Above HARD the static number is
+// therefore REPLACED by this band, not merely floored by it: a hit costs a
+// defined bite of the hull, defense included, and nothing else.
+//
+// Two contacts still kill an unarmored ship on NIGHTMARE; a fully armored
+// one gets three. It stays the meanest tier short of INFERNAL — it just
+// stops being decided before the player can react.
+// The band is defined for EVERY difficulty, not just the brutal ones. Left
+// only at the top it produced an inversion: HARD's raw formula (~308 on a
+// 370 hull) killed in two hits while banded NIGHTMARE took three, so the
+// easier tier was deadlier. One table, rising monotonically, fixes that.
+// Indexed by difficulty: VERY EASY → NIGHTMARE (INFERNAL clamps to the end).
+const HEAVY_HIT = {
+  contact: [0.25, 0.30, 0.35, 0.40, 0.45, 0.60],   // a pirate ramming you
+  rock:    [0.18, 0.20, 0.24, 0.28, 0.30, 0.40],   // terrain hurts less than a hunter
+  bullet:  [0.15, 0.18, 0.20, 0.22, 0.25, 0.35]
+};
+// How much defensePct applies to the band. At 0.5 a fully armored ship
+// still died in the same number of hits as a naked one — the extra hull
+// absorbed more damage but never bought a whole extra hit, so the build
+// felt inert. At 0.75 a committed defensive run visibly buys a hit.
+const HEAVY_DEFENSE_WEIGHT = 0.75;
+
+function heavyHitPct(kind, d) {
+  const row = kind === 'bullet' ? HEAVY_HIT.bullet
+            : kind === 'asteroid' ? HEAVY_HIT.rock
+            : HEAVY_HIT.contact;
+  return row[Math.min(d, row.length - 1)];
+}
+
+// How much of the hull a single hit of this kind may cost, defense included.
+function heavyHitDamage(run, kind, dmgX) {
+  const d = run.difficulty || 0;
+  return Math.max(1, Math.round(shipStats(run).maxHp * heavyHitPct(kind, d) * (dmgX || 1)
+    * (1 - defensePct(run) / 100 * HEAVY_DEFENSE_WEIGHT)));
+}
+
+// Grace after closing the level-up draft — see DraftScene.pick.
+const DRAFT_GRACE_MS = 2000;
+
+// LAST STAND — a hit can never take you from healthy straight to dead.
+// Above this share of max hull, a lethal hit leaves you on 1 HP instead.
+// Once per floor, so it's a reprieve to play around, not a free extra life.
+const LAST_STAND_THRESHOLD = 0.40;
+
+// ---------- respawn guard ----------
+// Floors of protection granted after a wreck (see GameScene.init).
+const RESPAWN_GUARD_FLOORS = 3;
+
+function guardActive(run) {
+  return (run.level || 1) < (run.guardUntilFloor || 0);
+}
+
+function guardFloorsLeft(run) {
+  return Math.max(0, (run.guardUntilFloor || 0) - (run.level || 1));
+}
+
+// ---------- income ceiling ----------
+// Every credit payout is capped at the source. On NIGHTMARE the reward
+// multiplier (5^difficulty) times a DEATH-sector elite jackpot ran a single
+// kill into the billions, which flattened the whole economy — the skill
+// tree, hulls and turrets all became free in one floor.
+// A bounty elite is the one payout allowed to be huge (that IS its point);
+// rocks, pirates and chests top out well below it.
+const PAYOUT_CAP = { bounty: 1000000, normal: 600000 };
+
+function capPayout(n, source) {
+  return Math.min(Math.round(n), PAYOUT_CAP[source] || PAYOUT_CAP.normal);
+}
+
+// Hull TIER upgrade — a hand-authored ladder, not a curve. The old
+// 120 * 2^tier made the first tiers nearly free (120 / 240 / 480) and the
+// last one trivial next to late-game income; these steps make each hull
+// jump an actual decision.
+const SHIP_TIER_PRICES = [1000, 2500, 5000, 25000, 50000, 200000];
+
 function shipUpgradePrice(tier) {
-  return Math.round(120 * Math.pow(2, tier));
+  return SHIP_TIER_PRICES[Math.min(tier, SHIP_TIER_PRICES.length - 1)];
 }
 
 // ship LEVEL upgrade (credits) — +10 HP and +5% damage per level.
@@ -857,7 +1133,7 @@ function rollRarity(run) {
   const boost = 1 + 0.25 * (luck || 0);
   const weights = RARITIES.map((r, i) => (i > cap ? 0 : r.weight * Math.pow(boost, i)));
   const total = weights.reduce((s, w) => s + w, 0);
-  let roll = Math.random() * total;
+  let roll = RNG.rand() * total;
   for (let i = 0; i < weights.length; i++) {
     roll -= weights[i];
     if (roll <= 0) return i;
@@ -868,7 +1144,7 @@ function rollRarity(run) {
 function rollOffers(n, run) {
   const keys = Object.keys(WEAPON_TYPES);
   return Array.from({ length: n }, () => {
-    const type = keys[Math.floor(Math.random() * keys.length)];
+    const type = RNG.pick(keys);
     const rarity = rollRarity(run);
     return { type, rarity, price: weaponPrice(type, rarity), sold: false };
   });

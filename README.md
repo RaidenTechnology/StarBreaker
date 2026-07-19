@@ -27,6 +27,14 @@ a WebAudio synth). No build step: open `index.html` behind any static server and
 - **7 difficulties** (VERY EASY → INFERNAL) entered by ascending through a black
   hole; enemy TTK is anchored to your measured DPS so nothing is a one-shot or a sponge
 - **Pets, orbital turrets, and deployable ground turrets** with their own AI and levels
+- **TODAY'S EXPEDITION** — a seeded daily run: one life, one seed, the same
+  starting weapon / floor event / sector for everyone that day. Depth is the
+  score, and it pays **cores**
+- **CORE FORGE** — permanent upgrades bought with cores (starting capital,
+  credit income, hull, weapon tier, draft XP). Economy and comfort, never raw
+  damage; the daily itself always runs from the untouched baseline
+- **The climb persists** — the run, your records and your cores live in
+  localStorage and survive closing the tab
 - **Full mobile support:** virtual joystick, auto-aim, state-aware touch buttons
 - Ships, hangar tiers, prestige economy, procedural ambient music, and more
 
@@ -55,9 +63,12 @@ index.html            entry point (plain script tags, ?v= cache-busting)
 lib/phaser.min.js     Phaser 3, local copy (MIT, (c) Photon Storm Ltd.)
 src/main.js           game config (960x540 FIT, arcade physics)
 src/sfx.js            WebAudio synth — all audio is code
+src/rng.js            seeded PRNG behind the daily expedition
 src/data/gamedata.js  weapons, rarities, ships, skills, drafts, difficulties
+src/data/meta.js      persistent layer: cores, forge upgrades, records, daily
 src/scenes/           Boot / Menu / Game / Shop / Skill / Pet / Draft /
-                      Sector / Collection / Turret / Settings / End / Ending
+                      Sector / Collection / Turret / Settings / Core /
+                      End / Ending
 ```
 
 ## Background

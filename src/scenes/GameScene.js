@@ -9,14 +9,21 @@ class GameScene extends Phaser.Scene {
 
   init(data) {
     if (data.fresh || !this.registry.get('run')) {
-      // F5 resumes from sessionStorage; a closed tab always starts fresh
+      // F5 resumes from the saved run; ?fresh always starts over
       const saved = !data.fresh ? loadRun() : null;
       this.registry.set('run', saved || newRun());
       this.registry.set('shopOffers', null);
     } else {
       // relaunch after a wreck: hull repaired, weapons & level kept
       const run = this.registry.get('run');
-      if (run.hp <= 0) run.hp = shipStats(run).maxHp;
+      if (run.hp <= 0) {
+        run.hp = shipStats(run).maxHp;
+        // RESPAWN GUARD: the three floors after a wreck are protected, so a
+        // relaunch never drops you straight back into the fight that just
+        // killed you. Stored as a floor number, not a timer — shopping,
+        // pausing and menu time must not burn it.
+        run.guardUntilFloor = (run.level || 1) + RESPAWN_GUARD_FLOORS;
+      }
     }
   }
 
@@ -43,7 +50,9 @@ class GameScene extends Phaser.Scene {
     this.forcefieldUp = false; // FORCEFIELD draft shield
     this.nextForcefield = 0;
     this.petShieldUp = false;  // GUARD-BOT shield pulse
-    this.nextSaveAt = 0;       // sessionStorage save throttle
+    this.nextSaveAt = 0;       // localStorage save throttle
+    this.lastStandUsed = false; // LAST STAND reprieve, one per floor
+    this.seedFloor();          // daily: pin this floor's rolls to the day
 
     this.drawSpace();
 
@@ -360,8 +369,37 @@ class GameScene extends Phaser.Scene {
     }
 
     if (!window.IS_TOUCH) {
-      this.add.text(16, h - 70, '[B] SHOP  [T] SKILLS  [E] PETS  [Y] TURRETS  [C] COLLECT  [ESC] MENU  [P] PAUSE  [F11] FULL', {
-        fontFamily: 'monospace', fontSize: '13px', color: '#555555'
+      // legend chips: same visual language as the touch menu chips, sitting
+      // clear of the weapon slots. Always visible (no fade) and color-coded
+      // per category so the row reads at a glance; clicking (or the hotkey)
+      // briefly flashes the chip to its own color as confirmation.
+      const legend = [
+        ['B', 'SHOP', 'Shop', 0x4a9df8],          // blue — market
+        ['T', 'SKILLS', 'Skills', 0x58d858],       // green — growth
+        ['E', 'PETS', 'Pets', 0x35e0d0],           // turquoise
+        ['Y', 'TURRETS', 'Turrets', 0xe3242b],     // red
+        ['C', 'COLLECT', 'Collections', 0xf5c542], // gold — rewards
+        ['V', 'VOID', 'VoidShop', 0xa85cf0],       // purple
+        ['ESC', 'MENU', 'Settings', 0xf2f2f2],     // neutral
+      ];
+      this.legendChips = {};
+      const chipW = 84, gap = 6, legY = h - 100;
+      legend.forEach(([key, label, sceneKey, col], i) => {
+        const x = 16 + chipW / 2 + i * (chipW + gap);
+        const css = '#' + col.toString(16).padStart(6, '0');
+        const rect = this.add.rectangle(x, legY, chipW, 30, 0x111111, 0.85)
+          .setStrokeStyle(1, col, 0.8).setDepth(20)
+          .setInteractive({ useHandCursor: true })
+          .on('pointerup', () => this.openOverlay(sceneKey));
+        const text = this.add.text(x, legY, `[${key}] ${label}`, {
+          fontFamily: 'monospace', fontSize: '11px', color: css
+        }).setOrigin(0.5).setDepth(21);
+        this.legendChips[sceneKey] = { rect, text, col, revertEvent: null };
+      });
+      // P/F11 aren't overlay scenes (nothing to flash), kept as a small
+      // neutral caption clear of the slots instead of a colored chip
+      this.add.text(16, h - 78, '[P] PAUSE   [F11] FULLSCREEN', {
+        fontFamily: 'monospace', fontSize: '11px', color: '#444444'
       }).setDepth(20);
     } else {
       // touch: menu chips live TOP-CENTER — bottom corners belong to the
@@ -476,7 +514,27 @@ class GameScene extends Phaser.Scene {
       (def ? 'DEF ' + def + '%' : '') + (def && db ? ' · ' : '') + (db ? 'DMG +' + db + '%' : '')
     );
 
+    // a bought void weapon replaces the whole loadout — one slot shows the
+    // void spear icon in that weapon's color, the other slots close entirely
+    const voidKey = voidWeaponChosen(this.run);
+    const voidLoadout = voidKey && this.run.weapons.length === 0;
     for (let i = 0; i < MAX_WEAPON_SLOTS; i++) {
+      if (voidLoadout) {
+        if (i === 0) {
+          const vw = VOID_WEAPONS[voidKey];
+          this.slotRects[i].setVisible(true)
+            .setStrokeStyle(3, vw.color, 1).setFillStyle(0x1e1e1e);
+          this.slotIcons[i].setTexture('icon_void_spear')
+            .setTint(vw.color).setScale(0.9).setVisible(true);
+          this.slotLvls[i].setText('L' + voidWpnLevel(this.run, voidKey));
+        } else {
+          this.slotRects[i].setVisible(false);
+          this.slotIcons[i].setVisible(false);
+          this.slotLvls[i].setText('');
+        }
+        continue;
+      }
+      this.slotRects[i].setVisible(true);
       const wpn = this.run.weapons[i];
       if (wpn) {
         const r = RARITIES[wpn.rarity];
@@ -510,8 +568,24 @@ class GameScene extends Phaser.Scene {
     if (!this.scene.get(key)) return;
     this.orbitalAiming = false;   // a menu tap must never become a strike order
     Sfx.blip();
+    this.flashLegendChip(key);
     this.scene.launch(key, { from: 'Game' });
     this.scene.pause();
+  }
+
+  // desktop legend chips: always visible, color-coded per category — a
+  // keybind press (or click) briefly fills the chip with its own color as
+  // confirmation, then settles back to its resting outline.
+  flashLegendChip(sceneKey) {
+    const chip = this.legendChips && this.legendChips[sceneKey];
+    if (!chip) return;
+    if (chip.revertEvent) { chip.revertEvent.remove(false); chip.revertEvent = null; }
+    chip.rect.setFillStyle(chip.col, 0.35).setStrokeStyle(2, chip.col, 1);
+    chip.revertEvent = this.time.delayedCall(400, () => {
+      chip.revertEvent = null;
+      if (!chip.rect.active) return;
+      chip.rect.setFillStyle(0x111111, 0.85).setStrokeStyle(1, chip.col, 0.8);
+    });
   }
 
   togglePause() {
@@ -530,8 +604,63 @@ class GameScene extends Phaser.Scene {
   // ---------- draft XP / collections / lifesteal ----------
 
   addXp(n) {
-    this.run.xp = (this.run.xp || 0) + Math.round(n * (1 + 0.25 * draftCount(this.run, 'd_xp')));
+    const boosted = xpGain(this.run, n * (1 + 0.25 * draftCount(this.run, 'd_xp')
+      + 0.75 * draftCount(this.run, 'e_xp')));                    // NEURAL LINK
+    this.run.xp = (this.run.xp || 0) + Math.round(boosted);
     this.checkDraft();
+  }
+
+  // every credit payout goes through here so the REFINERY forge upgrade and
+  // the income ceiling each have exactly one place to apply.
+  // source: 'bounty' for elite bounty loot (1M ceiling), anything else 600k.
+  award(n, source) {
+    this.run.credits += capPayout(creditGain(this.run, n), source);
+  }
+
+  // Every camera shake in the game funnels through here, so the effect has
+  // exactly one switch. Off by default: the constant rattle from rocks,
+  // hits and explosions made long runs physically unpleasant to look at.
+  quake(duration, intensity) {
+    if (!Sfx.shakeOn) return;
+    this.cameras.main.shake(duration, intensity);
+  }
+
+  // Snapshot for the wreck screen — taken BEFORE the death handler resets
+  // level/draft/sector, otherwise every card would read "floor 1".
+  runStats() {
+    const wx = this.run.wpnXp || {};
+    const top = Object.keys(wx).sort((a, b) => wx[b] - wx[a])[0];
+    const secs = Math.max(0, Math.round((Date.now() - (this.run.startedAt || Date.now())) / 1000));
+    return {
+      floor: this.run.deepestFloor || this.run.level || 1,
+      levelName: levelName(this.run.deepestFloor || this.run.level || 1),
+      kills: this.run.lifeKills || 0,
+      bossKills: this.run.lifeBossKills || 0,
+      totalBroken: this.run.totalBroken || 0,
+      // guard the lookup: mastery XP is keyed by whatever fired the bullet,
+      // and void-bazaar armaments are not WEAPON_TYPES entries
+      weapon: (top && WEAPON_TYPES[top]) ? WEAPON_TYPES[top].name : '—',
+      mastery: top ? masteryLevel(this.run, top) : 0,
+      time: Math.floor(secs / 60) + ':' + ('' + (secs % 60)).padStart(2, '0')
+    };
+  }
+
+  // Daily expeditions re-seed at the START OF EVERY FLOOR (day + floor
+  // number). Seeding once at launch would let the stream drift — two
+  // players who fired a different number of shots on floor 3 would see
+  // different floor 4s. Per-floor seeding pins each floor down on its own.
+  // Normal runs clear the seed and fall back to Math.random.
+  seedFloor() {
+    if (this.run.daily) RNG.seed(this.run.daily + ':' + this.run.level);
+    else RNG.clear();
+  }
+
+  // kills are counted twice: `kills` is the run-long collection counter,
+  // `lifeKills` resets with the ship and feeds the wreck screen
+  countKill(boss) {
+    this.run.kills = (this.run.kills || 0) + 1;
+    this.run.lifeKills = (this.run.lifeKills || 0) + 1;
+    if (boss) this.run.lifeBossKills = (this.run.lifeBossKills || 0) + 1;
   }
 
   checkDraft() {
@@ -579,7 +708,9 @@ class GameScene extends Phaser.Scene {
       return false;
     }
     // RICOCHET draft: chance to survive the hit and curve at a new target
-    if (bullet.playerShot && Math.random() < 0.20 * draftCount(this.run, 'd_ricochet')) {
+    const ricochet = draftCount(this.run, 'e_ricochet')          // CHAIN REACTION
+      ? 0.70 : 0.20 * draftCount(this.run, 'd_ricochet');
+    if (bullet.playerShot && Math.random() < ricochet) {
       bullet.hitSet = bullet.hitSet || new Set();
       if (bullet.hitSet.has(target)) return null;
       bullet.hitSet.add(target);
@@ -598,17 +729,34 @@ class GameScene extends Phaser.Scene {
   // Rough sustained DPS of the current build (equipped weapons only — crits,
   // pets and impact effects are bonus on top). Brutal tiers anchor enemy HP
   // to this so fights stay winnable for ANY build: no one-shots, no sponges.
+  // A void loadout empties run.weapons, so its damage is added separately —
+  // without this, boss HP anchors to ~0 DPS and dies in one hit.
   estimateDps() {
     const run = this.run;
     const shipMult = shipStats(run).dmgMult;
     const multishot = hasSkill(run, 'multishot');
+    // TRIPLE TRIGGER: firing all slots at once costs 25% fire rate per slot
+    const msRate = multishot ? 1 / 0.75 : 1;
     let dps = 0;
     run.weapons.forEach((w, idx) => {
       if (!multishot && idx !== run.active) return;
       const ws = weaponStats(w);
-      dps += ws.damage * ws.count * (1000 / ws.fireRate) * shipMult * damageMult(run, w.type);
+      dps += ws.damage * ws.count * (1000 / (ws.fireRate * msRate)) * shipMult * damageMult(run, w.type);
     });
-    return Math.max(10, dps);
+    return Math.max(10, dps + this.estimateVoidDps());
+  }
+
+  // sustained single-target DPS of the equipped void weapon, if any
+  estimateVoidDps() {
+    const key = voidWeaponChosen(this.run);
+    if (!key) return 0;
+    const s = VOID_WEAPONS[key];
+    const dmg = voidWpnDmg(this.run, key);
+    if (key === 'meteor') {
+      const evolved = voidWpnPower(voidWpnLevel(this.run, key)) >= VOID_EVO_POWER;
+      return dmg * (1000 / s.cd) * (evolved ? 2 : 1);
+    }
+    return dmg * (1000 / s.cd);   // spear: one slash per cd · light: full wave-set per cd
   }
 
   // ---------- asteroids ----------
@@ -618,7 +766,7 @@ class GameScene extends Phaser.Scene {
     const lv = this.run.level;
 
     const [x, y] = this.edgePoint(40);
-    const sizeRand = Phaser.Math.FloatBetween(0.75, 1.3);
+    const sizeRand = RNG.float(0.75, 1.3);
     const scale = (0.55 + lv * 0.18) * sizeRand;
 
     const a = this.asteroids.create(x, y, 'asteroid').setScale(scale).setDepth(3);
@@ -635,34 +783,34 @@ class GameScene extends Phaser.Scene {
     a.reward = a.hp * 4;
     a.setAngularVelocity(Phaser.Math.Between(-50, 50));
     // NIGHTMARE+: some rocks turn VOLATILE — they burst into shards on death
-    if (d >= 5 && Math.random() < 0.20) {
+    if (d >= 5 && RNG.rand() < 0.20) {
       a.volatile = true;
       a.setTint(0xff7733);
     }
     
-    const tx = Phaser.Math.Between(w * 0.2, w * 0.8);
-    const ty = Phaser.Math.Between(h * 0.2, h * 0.8);
+    const tx = RNG.between(w * 0.2, w * 0.8);
+    const ty = RNG.between(h * 0.2, h * 0.8);
     const ang = Phaser.Math.Angle.Between(x, y, tx, ty);
     // NIGHTMARE+: rocks scream across the screen
     const spdMult = d >= 5 ? 2.5 : 1;
-    if (Math.random() < 0.05) {
-     a.golden = true;
-     a.volatile = false;      // altın kaya patlayıcı olamaz
-     a.hp *= 3;
-     a.setTint(0xf5c542);
-}
+    if (RNG.rand() < 0.05) {
+      a.golden = true;
+      a.volatile = false;      // altın kaya patlayıcı olamaz
+      a.hp *= 3;
+      a.setTint(0xf5c542);
+    }
     const speed = Math.min(420 * spdMult,
-      (Phaser.Math.Between(40, 80) + lv * 10 + Math.pow(Math.max(0, lv - 4), 1.5) * 6) * spdMult);
+      (RNG.between(40, 80) + lv * 10 + Math.pow(Math.max(0, lv - 4), 1.5) * 6) * spdMult);
     this.physics.velocityFromRotation(ang, speed, a.body.velocity);
   }
 
   edgePoint(pad) {
     const w = this.scale.width, h = this.scale.height;
-    const side = Phaser.Math.Between(0, 3);
-    if (side === 0) return [-pad, Phaser.Math.Between(0, h)];
-    if (side === 1) return [w + pad, Phaser.Math.Between(0, h)];
-    if (side === 2) return [Phaser.Math.Between(0, w), -pad];
-    return [Phaser.Math.Between(0, w), h + pad];
+    const side = RNG.between(0, 3);
+    if (side === 0) return [-pad, RNG.between(0, h)];
+    if (side === 1) return [w + pad, RNG.between(0, h)];
+    if (side === 2) return [RNG.between(0, w), -pad];
+    return [RNG.between(0, w), h + pad];
   }
 
   hitAsteroid(bullet, a) {
@@ -687,18 +835,19 @@ class GameScene extends Phaser.Scene {
       if (!a.active) return;
       a.clearTint();
       if (a.volatile) a.setTint(0xff7733);   // keep the volatile warning color
+      else if (a.golden) a.setTint(0xf5c542); // keep the GOLD VEIN tint
     });
 
     if (a.hp <= 0) {
       const evMult = this.run.floorEvent === 'meteor' ? 2 : 1;
       const reward = Math.round(a.reward * creditMult(this.run) * evMult * (a.golden ? 5 : 1));
-      this.run.credits += reward;
+      this.award(reward);
       this.run.broken++;
       this.run.totalBroken++;
       this.addXp(3);
       this.announceCollections();
 
-      this.cameras.main.shake(60, 0.002);
+      this.quake(60, 0.002);
       this.explode(a.x, a.y, Math.round(10 + a.scale * 10), [0x9a9a9a, 0xf2f2f2]);
       this.popup(a.x, a.y, '+' + reward, '#f5c542');
       if (a.golden) {
@@ -735,7 +884,7 @@ class GameScene extends Phaser.Scene {
     if (this.gameOver) return;
     if (this.run.broken < asteroidsNeeded(this.run.level)) return;
     const mega = isMegaLevel(this.run.level);
-    if ((isBossLevel(this.run.level) || mega) && !this.bossKilled) {
+    if ((isBossLevel(this.run.level, this.run) || mega) && !this.bossKilled) {
       if (!this.bossActive) this.spawnBoss(false, mega);
     } else {
       this.levelUp();
@@ -753,7 +902,7 @@ class GameScene extends Phaser.Scene {
     // INTERCEPTOR (HARD+) — fast kamikaze dasher, no guns, dies quicker
     // WARPER (VERY HARD+) — teleports beside the ship and fires bursts
     let kind = 'grunt';
-    const roll = Math.random();
+    const roll = RNG.rand();
     if (d >= 4 && roll < 0.20) kind = 'warper';
     else if (d >= 3 && roll < 0.45) kind = 'interceptor';
     const tex = kind === 'warper' ? 'enemy_warp'
@@ -810,10 +959,10 @@ class GameScene extends Phaser.Scene {
       // guests pay VOID credits only — regular credits never drop here
       const vc = Phaser.Math.Between(VOID_CREDIT_DROP[0], VOID_CREDIT_DROP[1]);
       this.run.voidCredits = (this.run.voidCredits || 0) + vc;
-      this.run.kills = (this.run.kills || 0) + 1;
+      this.countKill();
       this.addXp(8);
       this.announceCollections();
-      this.cameras.main.shake(80, 0.003);
+      this.quake(80, 0.003);
       this.explode(e.x, e.y, 16, [0xa85cf0, 0xd070ff]);
       this.popup(e.x, e.y, '+' + vc + ' VOID', '#a85cf0');
       this.maybeDropChest(e.x, e.y, 'enemy');
@@ -824,12 +973,13 @@ class GameScene extends Phaser.Scene {
       return;
     }
     if (this.run.floorEvent === 'horde') reward = Math.round(reward * 2.5);
-    this.run.credits += reward;
-    this.run.kills = (this.run.kills || 0) + 1;
+    this.award(reward);
+    this.countKill();
     this.addXp(6);
     this.announceCollections();
-    this.cameras.main.shake(80, 0.003);
-    this.explode(e.x, e.y, 16, [0xe3242b, 0x9a9a9a]);
+    this.quake(80, 0.003);
+    // VOID TRIGGER / VOID DRAGON kills flash void-purple instead of the usual red
+    this.explode(e.x, e.y, 16, e.lastHitVoid ? [0xa85cf0, 0xd070ff] : [0xe3242b, 0x9a9a9a]);
     this.popup(e.x, e.y, '+' + reward, '#f5c542');
     this.maybeDropChest(e.x, e.y, 'enemy');
     e.destroy();
@@ -845,17 +995,27 @@ class GameScene extends Phaser.Scene {
     if (this.gameOver || this.voidActive || this.bossActive) return;
     if ((this.run.difficulty || 0) < VOID_EVENT.minDiff) return;
     if (this.time.now < this.voidNextAllowed) return;
-    if (Math.random() > VOID_EVENT.chance) return;
+    if (RNG.rand() > VOID_EVENT.chance) return;
     this.startVoidRift();
   }
 
-  startVoidRift() {
-    this.voidActive = true;
+  // a spawn point somewhere across the WHOLE visible map, kept clear of the
+  // ship so guests never land right on top of the player with no warning
+  riftSpawnPoint() {
     const w = this.scale.width, h = this.scale.height;
-    const x = Phaser.Math.Between(w * 0.3, w * 0.7);
-    const y = Phaser.Math.Between(h * 0.3, h * 0.7);
+    for (let tries = 0; tries < 8; tries++) {
+      const x = Phaser.Math.Between(w * 0.08, w * 0.92);
+      const y = Phaser.Math.Between(h * 0.08, h * 0.92);
+      if (!this.ship.active || Phaser.Math.Distance.Between(x, y, this.ship.x, this.ship.y) > 160) {
+        return [x, y];
+      }
+    }
+    return [w * 0.5, h * 0.5];
+  }
 
-    // the rift: swirling purple rings around a black core
+  // a small tear — swirling purple rings around a black core — at one
+  // guest's own landing spot; it self-closes once the guest is out
+  spawnRiftTear(x, y) {
     const hole = this.add.container(x, y).setDepth(6);
     const rings = [];
     for (let i = 0; i < 3; i++) {
@@ -866,10 +1026,30 @@ class GameScene extends Phaser.Scene {
     }
     hole.add(this.add.circle(0, 0, 10, 0x000000, 1));
     hole.setScale(0);
-    this.tweens.add({ targets: hole, scale: 1, duration: 500, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: rings, angle: 360, duration: 2400, repeat: -1 });
-    this.cameras.main.shake(250, 0.004);
-    this.cameras.main.flash(300, 100, 40, 160);
+    this.tweens.add({ targets: hole, scale: 1, duration: 400, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: rings, angle: 360, duration: 2000, repeat: -1 });
+    this.time.delayedCall(900, () => {
+      this.tweens.add({
+        targets: hole, scale: 0, duration: 300, ease: 'Back.easeIn',
+        onComplete: () => hole.destroy()
+      });
+    });
+  }
+
+  startVoidRift() {
+    this.voidActive = true;
+    const w = this.scale.width, h = this.scale.height;
+
+    // the void doesn't crack open quietly next to the ship — it tears
+    // across the WHOLE visible map first, so the event is impossible to
+    // miss and guests never get a free hit before the player even sees them
+    const wash = this.add.rectangle(w / 2, h / 2, w, h, 0x1a0630, 0).setDepth(6);
+    this.tweens.add({
+      targets: wash, fillAlpha: 0.55, duration: 220, yoyo: true, hold: 180,
+      onComplete: () => wash.destroy()
+    });
+    this.quake(300, 0.006);
+    this.cameras.main.flash(400, 100, 40, 160);
     Sfx.explode();
 
     const t = this.add.text(w / 2, h * 0.22, 'GUESTS OF THE VOID', {
@@ -877,23 +1057,20 @@ class GameScene extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(25);
     this.tweens.add({ targets: t, alpha: 0, delay: 1400, duration: 900, onComplete: () => t.destroy() });
 
-    // guests leap out one by one, then the rift collapses behind them.
-    // first three are one of each class, the rest roll random.
+    // guests leap out scattered across the map — clear of the ship — each
+    // from their own small tear. First three are one of each class, the
+    // rest roll random.
     const n = Phaser.Math.Between(VOID_EVENT.guests[0], VOID_EVENT.guests[1]);
     this.voidGuestsLeft = n;
     const keys = Object.keys(VOID_GUESTS);
     for (let i = 0; i < n; i++) {
-      this.time.delayedCall(500 + i * 180, () => {
+      this.time.delayedCall(500 + i * 220, () => {
         if (this.gameOver) { this.voidGuestsLeft--; return; }
-        this.spawnVoidGuest(keys[i < keys.length ? i : Math.floor(Math.random() * keys.length)], x, y);
+        const [gx, gy] = this.riftSpawnPoint();
+        this.spawnRiftTear(gx, gy);
+        this.spawnVoidGuest(keys[i < keys.length ? i : Math.floor(Math.random() * keys.length)], gx, gy);
       });
     }
-    this.time.delayedCall(500 + n * 180 + 400, () => {
-      this.tweens.add({
-        targets: hole, scale: 0, duration: 400, ease: 'Back.easeIn',
-        onComplete: () => hole.destroy()
-      });
-    });
   }
 
   spawnVoidGuest(cls, x, y) {
@@ -923,15 +1100,11 @@ class GameScene extends Phaser.Scene {
     e.dmgX = g.dmg;   // crash() reads this for both contact hits and lasers
     e.nextShot = this.time.now + Phaser.Math.Between(1400, 2400);
     e.nextAbility = this.time.now + Phaser.Math.Between(2000, 4000);
-    // leap out of the rift
-    const la = Math.random() * Math.PI * 2, lr = Phaser.Math.Between(60, 150);
+    // pop out right on top of its own tear — no drift away from the purple
+    // hole (each guest already gets its own scattered tear via riftSpawnPoint)
     const finalScale = g.scale * (e.artScale || 1);
     e.setScale(finalScale * 0.1);
     this.tweens.add({ targets: e, scale: finalScale, duration: 350, ease: 'Back.easeOut' });
-    this.tweens.add({
-      targets: e, x: x + Math.cos(la) * lr, y: y + Math.sin(la) * lr,
-      duration: 350, ease: 'Cubic.easeOut'
-    });
   }
 
   hitVoidHazard(hz) {
@@ -939,10 +1112,13 @@ class GameScene extends Phaser.Scene {
     if (hz.hazType === 'trap') {
       hz.destroy();
       if (this.time.now < this.invulnUntil || this.time.now < this.hyperUntil) return;
+      // VOID SPEAR ward blocks the trap outright, same as a Guest's contact hit
+      if (this.tryVoidWard()) { this.invulnUntil = this.time.now + 600; return; }
       // snare: %max-hp chunk + engines locked (guns still fire). Never lethal —
       // the trap cripples, the guests do the killing.
       const maxHp = shipStats(this.run).maxHp;
-      const dmg = Math.max(1, Math.round(maxHp * VOID_TRAP.pct));
+      const dmg = Math.max(1, Math.round(maxHp * VOID_TRAP.pct
+        * (1 - voidGuestDefense(this.run) / 100)));               // LIGHT WANDERER
       this.run.hp = Math.max(1, this.run.hp - dmg);
       this.rootedUntil = this.time.now + VOID_TRAP.rootMs;
       this.popup(this.ship.x, this.ship.y - 30, 'TRAPPED! -' + dmg, '#a85cf0');
@@ -953,7 +1129,7 @@ class GameScene extends Phaser.Scene {
         callback: () => ring.setPosition(this.ship.x, this.ship.y)
       });
       this.time.delayedCall(VOID_TRAP.rootMs, () => { follow.remove(); ring.destroy(); });
-      this.cameras.main.shake(150, 0.006);
+      this.quake(150, 0.006);
       Sfx.hit();
       this.updateHud();
     } else {
@@ -978,49 +1154,97 @@ class GameScene extends Phaser.Scene {
 
   // ---------- void weapons (bazaar gear: auto-casting armaments) ----------
 
+  // VOID SPEAR passive: absorbs the next hit from a Guest of the Void
+  // specifically (contact, pounce, or trap), then recharges on the weapon's
+  // own cast cadence. Shared by crash() and hitVoidHazard() (trap damage
+  // never routes through crash()).
+  tryVoidWard() {
+    if (!this.voidSpearShieldUp || voidWeaponChosen(this.run) !== 'spear') return false;
+    this.voidSpearShieldUp = false;
+    this.popup(this.ship.x, this.ship.y - 30, 'VOID WARD', '#a85cf0');
+    Sfx.hit();
+    this.time.delayedCall(VOID_WEAPONS.spear.cd, () => {
+      if (!this.gameOver && voidWeaponChosen(this.run) === 'spear') this.voidSpearShieldUp = true;
+    });
+    return true;
+  }
+
+  // live aim angle from the cursor — recomputed per cast so SIDE CANNON
+  // follow-up shots track the pointer instead of freezing on the first angle
+  voidAim() {
+    const p = this.input.activePointer;
+    return Phaser.Math.Angle.Between(this.ship.x, this.ship.y, p.worldX, p.worldY);
+  }
+
   updateVoidWeapons(time) {
     const vw = this.run.voidWeapons;
     if (!vw || this.gameOver) return;
-    const p = this.input.activePointer;
-    const aim = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, p.worldX, p.worldY);
-
-    // VOID SPEAR → VOID SOVEREIGN: cone slash toward the cursor
-    if (vw.spear && time > (this.nextSpear || 0)) {
-      const s = VOID_WEAPONS.spear;
-      this.nextSpear = time + s.cd;
-      const evolved = voidWpnPower(vw.spear) >= VOID_EVO_POWER;
-      const arc = (evolved ? s.evoArc : s.arc) * Math.PI / 180;
-      this.coneBlast(this.ship.x, this.ship.y, aim, arc, s.range,
-        voidWpnDmg(this.run, 'spear'), s.color);
-    }
-
-    // LIGHT WANDERER → LIGHT MONARCH: staggered light waves; the evolved form
-    // turns every 5th volley into a full 360° ring
-    if (vw.light && time > (this.nextLight || 0)) {
-      const s = VOID_WEAPONS.light;
-      this.nextLight = time + s.cd;
-      const evolved = voidWpnPower(vw.light) >= VOID_EVO_POWER;
-      this.lightVolleys = (this.lightVolleys || 0) + 1;
-      const ring = evolved && this.lightVolleys % 5 === 0;
-      const arc = (ring ? s.evoArc : s.arc) * Math.PI / 180;
-      const dmg = voidWpnDmg(this.run, 'light') / s.waves;
-      for (let i = 0; i < s.waves; i++) {
-        this.time.delayedCall(i * 120, () => {
-          if (this.gameOver) return;
-          this.coneBlast(this.ship.x, this.ship.y, aim, arc,
-            s.range * (0.7 + 0.1 * i), dmg, s.color);
-        });
+    // VOID SPEAR's ward starts armed the moment it's the equipped weapon
+    if (vw.spear && this.voidSpearShieldUp === undefined) this.voidSpearShieldUp = true;
+    // SIDE CANNON draft: each level fires one extra follow-up cast right after
+    const extra = draftCount(this.run, 'd_side') + 2 * draftCount(this.run, 'e_side');
+    // fire the main cast now, then chain the follow-ups a beat apart
+    const chain = fn => {
+      fn();
+      for (let k = 1; k <= extra; k++) {
+        this.time.delayedCall(k * 130, () => { if (!this.gameOver) fn(); });
       }
-    }
+    };
 
-    // ASTRONOMIC WANDERER → HUNTER: meteors mark their landing zone in purple,
-    // fall for 2s, then blast + irradiate. Evolved: twin strikes, bigger rock.
-    if (vw.meteor && time > (this.nextMeteor || 0)) {
-      const s = VOID_WEAPONS.meteor;
-      this.nextMeteor = time + s.cd;
-      const evolved = voidWpnPower(vw.meteor) >= VOID_EVO_POWER;
-      for (let i = 0; i < (evolved ? 2 : 1); i++) this.callMeteor(evolved);
+    // every cooldown runs through voidAscendCd — past HARD each floor makes
+    // the whole void arsenal fire faster as well as hit harder
+    if (vw.spear && time > (this.nextSpear || 0)) {
+      this.nextSpear = time + voidAscendCd(this.run, VOID_WEAPONS.spear.cd);
+      chain(() => this.castVoidSpear(this.voidAim()));
     }
+    if (vw.light && time > (this.nextLight || 0)) {
+      this.nextLight = time + voidAscendCd(this.run, VOID_WEAPONS.light.cd);
+      chain(() => this.castVoidLight(this.voidAim()));
+    }
+    if (vw.meteor && time > (this.nextMeteor || 0)) {
+      this.nextMeteor = time + voidAscendCd(this.run, VOID_WEAPONS.meteor.cd);
+      chain(() => this.castVoidMeteor());
+    }
+  }
+
+  // VOID SPEAR → VOID SOVEREIGN: cone slash toward the cursor
+  castVoidSpear(aim) {
+    const s = VOID_WEAPONS.spear;
+    const evolved = voidWpnPower(voidWpnLevel(this.run, 'spear')) >= VOID_EVO_POWER;
+    const arc = (evolved ? s.evoArc : s.arc) * Math.PI / 180;
+    this.coneBlast(this.ship.x, this.ship.y, aim, arc, s.range,
+      voidWpnDmg(this.run, 'spear'), s.color);
+  }
+
+  // LIGHT WANDERER → LIGHT MONARCH: staggered light waves; the evolved form
+  // turns every 5th volley into a full 360° ring
+  castVoidLight(aim) {
+    const s = VOID_WEAPONS.light;
+    const evolved = voidWpnPower(voidWpnLevel(this.run, 'light')) >= VOID_EVO_POWER;
+    this.lightVolleys = (this.lightVolleys || 0) + 1;
+    const ring = evolved && this.lightVolleys % 5 === 0;
+    const arc = (ring ? s.evoArc : s.arc) * Math.PI / 180;
+    const dmg = voidWpnDmg(this.run, 'light') / s.waves;
+    for (let i = 0; i < s.waves; i++) {
+      this.time.delayedCall(i * 120, () => {
+        if (this.gameOver) return;
+        this.coneBlast(this.ship.x, this.ship.y, aim, arc,
+          s.range * (0.7 + 0.1 * i), dmg, s.color);
+      });
+    }
+  }
+
+  // ASTRONOMIC WANDERER → HUNTER: meteors mark their landing zone in purple,
+  // fall for 2s, then blast + irradiate. Evolved: twin strikes, bigger rock.
+  castVoidMeteor() {
+    const evolved = voidWpnPower(voidWpnLevel(this.run, 'meteor')) >= VOID_EVO_POWER;
+    for (let i = 0; i < (evolved ? 2 : 1); i++) this.callMeteor(evolved);
+  }
+
+  // a target's own body reaches this far past its center point — used so
+  // "in range" means the target's EDGE, not its center, crossing the line
+  targetRadius(o) {
+    return (o.displayWidth || 0) / 2;
   }
 
   // shared cone/circle AoE with a fading slice flash — arc >= 2π means a ring
@@ -1035,10 +1259,16 @@ class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: g, alpha: 0, duration: 300, onComplete: () => g.destroy() });
     const inside = o => {
       if (!o.active) return false;
-      if (Phaser.Math.Distance.Between(x, y, o.x, o.y) > range) return false;
+      const dist = Phaser.Math.Distance.Between(x, y, o.x, o.y);
+      const rad = this.targetRadius(o);
+      // the target's edge only needs to clip the range, not its center
+      if (dist > range + rad) return false;
       if (arc >= Math.PI * 2 - 0.01) return true;
       const da = Phaser.Math.Angle.Wrap(Phaser.Math.Angle.Between(x, y, o.x, o.y) - aim);
-      return Math.abs(da) <= arc / 2;
+      // widen the cone by the half-angle the target's body subtends, so a big
+      // rock or guest clipping the edge of a narrow cone still counts as in it
+      const halfWidth = dist > 1 ? Math.asin(Math.min(1, rad / dist)) : Math.PI;
+      return Math.abs(da) <= arc / 2 + halfWidth;
     };
     this.asteroids.getChildren().slice().forEach(a => { if (inside(a)) this.damageAsteroid(a, dmg); });
     this.enemies.getChildren().slice().forEach(e => { if (inside(e)) this.damageEnemy(e, dmg); });
@@ -1047,34 +1277,55 @@ class GameScene extends Phaser.Scene {
   callMeteor(evolved) {
     const s = VOID_WEAPONS.meteor;
     const w = this.scale.width, h = this.scale.height;
-    // aim near a random live target when there is one, else anywhere
+    const radius = evolved ? s.evoRadius : s.radius;
+    // Land on the DENSEST cluster, not a random target. Every live object is
+    // scored by how many others sit inside the blast around it, so the strike
+    // hits where it does the most work. Enemies count double — a rock is
+    // worth breaking, a pirate is worth killing.
     const pool = this.enemies.getChildren().filter(o => o.active)
       .concat(this.asteroids.getChildren().filter(o => o.active));
-    const t = pool.length ? Phaser.Utils.Array.GetRandom(pool) : null;
-    const x = Phaser.Math.Clamp((t ? t.x : Phaser.Math.Between(60, w - 60))
-      + Phaser.Math.Between(-40, 40), 30, w - 30);
-    const y = Phaser.Math.Clamp((t ? t.y : Phaser.Math.Between(60, h - 60))
-      + Phaser.Math.Between(-40, 40), 30, h - 30);
-    const radius = evolved ? s.evoRadius : s.radius;
+    let best = null, bestScore = -1;
+    pool.forEach(c => {
+      let score = 0;
+      pool.forEach(o => {
+        if (Phaser.Math.Distance.Between(c.x, c.y, o.x, o.y) <= radius) {
+          score += this.enemies.contains(o) ? 2 : 1;
+        }
+      });
+      if (score > bestScore) { bestScore = score; best = c; }
+    });
+    // a small jitter keeps repeated strikes from stacking on one pixel
+    const x = Phaser.Math.Clamp((best ? best.x : RNG.between(60, w - 60))
+      + RNG.between(-12, 12), 30, w - 30);
+    const y = Phaser.Math.Clamp((best ? best.y : RNG.between(60, h - 60))
+      + RNG.between(-12, 12), 30, h - 30);
+
+    // ASTRONOMIC's rate bonus pulls the rock down faster: the same ascendancy
+    // that shortens the cooldown shortens the fall, so a fast build isn't
+    // left waiting on a 2s telegraph between strikes.
+    const fall = Math.max(400, voidAscendCd(this.run, s.delay));
 
     const zone = this.add.circle(x, y, radius).setStrokeStyle(2, 0xa85cf0, 0.9).setDepth(2);
     const fill = this.add.circle(x, y, radius, 0xa85cf0, 0.12).setDepth(2);
     this.tweens.add({ targets: zone, alpha: { from: 0.4, to: 1 }, duration: 400, yoyo: true, repeat: 2 });
     const rock = this.add.image(x - 260, y - 340, 'asteroid')
       .setTint(0xff8830).setScale(evolved ? 1.1 : 0.8).setDepth(8);
-    this.tweens.add({ targets: rock, x, y, angle: 260, duration: s.delay, ease: 'Quad.easeIn' });
+    this.tweens.add({ targets: rock, x, y, angle: 260, duration: fall, ease: 'Quad.easeIn' });
 
-    this.time.delayedCall(s.delay, () => {
+    this.time.delayedCall(fall, () => {
       zone.destroy(); fill.destroy(); rock.destroy();
       if (this.gameOver) return;
       this.explode(x, y, 24, [0xff8830, 0xa85cf0, 0xf5c542]);
-      this.cameras.main.shake(120, 0.004);
+      this.quake(120, 0.004);
       const dmg = voidWpnDmg(this.run, 'meteor');
+      // the target's edge only needs to clip the blast, not its center
       this.asteroids.getChildren().slice().forEach(a => {
-        if (a.active && Phaser.Math.Distance.Between(x, y, a.x, a.y) < radius) this.damageAsteroid(a, dmg);
+        if (a.active && Phaser.Math.Distance.Between(x, y, a.x, a.y) < radius + this.targetRadius(a)) {
+          this.damageAsteroid(a, dmg);
+        }
       });
       this.enemies.getChildren().slice().forEach(e => {
-        if (!e.active || Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius) return;
+        if (!e.active || Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius + this.targetRadius(e)) return;
         this.damageEnemy(e, dmg);
         // radiation: melts up to 30% of max health over the next seconds.
         // hit-armored and bosses are immune (hits ignore damage, shields melt weird)
@@ -1142,6 +1393,7 @@ class GameScene extends Phaser.Scene {
     const dmg = bullet.dmg, px = bullet.x, py = bullet.y,
           fx = bullet.playerShot, pf = bullet.poisonFree;
     const bomb = bullet.petBomb;
+    e.lastHitVoid = !!bullet.voidSource;   // VOID TRIGGER / VOID DRAGON: purple kill flash
     const consumed = this.bulletHit(bullet, e);
     if (consumed === null) return;
     if (consumed) bullet.destroy();
@@ -1299,7 +1551,7 @@ class GameScene extends Phaser.Scene {
       onComplete: () => warn.destroy()
     });
     this.cameras.main.flash(300, 120, 0, 0);
-    this.cameras.main.shake(400, 0.004);
+    this.quake(400, 0.004);
     Sfx.hit();
 
     // 2) telegraph: target ring pulses on the landing spot while the alarm plays
@@ -1370,7 +1622,7 @@ class GameScene extends Phaser.Scene {
     b.setScale(0);
     this.tweens.add({ targets: b, scale: targetScale, duration: 420, ease: 'Back.easeOut' });
     this.explode(bx, by, 26, [fb.color, 0xffffff]);
-    this.cameras.main.shake(300, 0.006);
+    this.quake(300, 0.006);
     Sfx.explode();
 
     this.bossBarBg.setVisible(true);
@@ -1389,12 +1641,12 @@ class GameScene extends Phaser.Scene {
     // Elite loot is a gamble: usually modest, sometimes a massive jackpot.
     let gamble = 1;
     if (elite) {
-      const roll = Math.random();
-      gamble = roll < 0.40 ? 0.4 + Math.random() * 0.6      // %40: zayıf
-             : roll < 0.75 ? 1 + Math.random() * 2          // %35: normal
-             : roll < 0.93 ? 3 + Math.random() * 4          // %18: iyi
-             : roll < 0.99 ? 10 + Math.random() * 20        // %6: büyük
-             : 100 + Math.random() * 400;                   // %1: JACKPOT
+      const roll = RNG.rand();
+      gamble = roll < 0.40 ? 0.4 + RNG.rand() * 0.6      // %40: zayıf
+             : roll < 0.75 ? 1 + RNG.rand() * 2          // %35: normal
+             : roll < 0.93 ? 3 + RNG.rand() * 4          // %18: iyi
+             : roll < 0.99 ? 10 + RNG.rand() * 20        // %6: büyük
+             : 100 + RNG.rand() * 400;                   // %1: JACKPOT
     }
     const bountyMult = elite ? (1 + 0.35 * skillLevel(this.run, 'bounty1')) * gamble : 1;
     const reward = Math.round(bs.reward * (elite ? 3 : mega ? 6 : 1)
@@ -1402,8 +1654,10 @@ class GameScene extends Phaser.Scene {
     if (elite && gamble >= 100) {
       this.popup(this.ship.x, this.ship.y - 60, 'JACKPOT!!', '#f5c542');
     }
-    this.run.credits += reward;
+    // a bounty elite is the one payout allowed the 1M ceiling
+    this.award(reward, elite ? 'bounty' : 'normal');
     this.run.bossKills = (this.run.bossKills || 0) + 1;
+    this.countKill(true);
     // THE VOID PATRON pays a VOID credit jackpot on top
     if (b.voidBoss) {
       this.run.voidCredits = (this.run.voidCredits || 0) + 150;
@@ -1418,7 +1672,7 @@ class GameScene extends Phaser.Scene {
     this.bossShieldFill.setVisible(false);
     if (b.shieldGfx) { b.shieldGfx.destroy(); b.shieldGfx = null; }
 
-    this.cameras.main.shake(300, 0.008);
+    this.quake(300, 0.008);
     this.explode(b.x, b.y, 50, [0xe3242b, 0xff8830, 0xf2f2f2]);
     this.popup(b.x, b.y, '+' + reward, '#f5c542');
     const bx = b.x, by = b.y;
@@ -1430,9 +1684,12 @@ class GameScene extends Phaser.Scene {
       this.gameOver = true;
       this.ship.body.stop();
       this.explode(bx, by, 80, [0xff2244, 0xf5c542, 0xffffff]);
-      this.cameras.main.shake(900, 0.012);
+      this.quake(900, 0.012);
       this.cameras.main.flash(800, 255, 255, 255);
-      try { sessionStorage.removeItem('sb_run'); } catch (e) {}
+      noteRecords(this.run, true);
+      clearRun(!!this.run.daily);
+      if (this.run.daily) finishDaily(this.run.deepestFloor || this.run.level || 1);
+      RNG.clear();
       this.time.delayedCall(2200, () => this.scene.start('Ending'));
       return;
     }
@@ -1449,7 +1706,7 @@ class GameScene extends Phaser.Scene {
     // floor guardians keep their guaranteed tier. Capped at unlocks.
     const chestR = elite
       ? Math.min(maxRarity(this.run),
-          Math.floor(Math.random() * 4) + 1 + skillLevel(this.run, 'bounty1'))
+          Math.floor(RNG.rand() * 4) + 1 + skillLevel(this.run, 'bounty1'))
       : Math.min(bs.chestRarity, maxRarity(this.run));
     this.spawnChest(bx, by, chestR);
     if (elite) {
@@ -1487,7 +1744,7 @@ class GameScene extends Phaser.Scene {
 
     this.popup(x, y - 60, toInfernal ? 'THE GREAT SINGULARITY OPENS' : 'SINGULARITY OPENED',
       toInfernal ? '#ff2244' : '#a85cf0');
-    this.cameras.main.shake(toInfernal ? 2100 : 1500, toInfernal ? 0.008 : 0.004);
+    this.quake(toInfernal ? 2100 : 1500, toInfernal ? 0.008 : 0.004);
 
     // the ship spirals in, shrinking to nothing
     this.tweens.add({
@@ -1534,14 +1791,40 @@ class GameScene extends Phaser.Scene {
     }
     // HYPER ASTRONIC active = fully damage-proof
     if (this.time.now < this.invulnUntil || this.time.now < this.hyperUntil) return;
+    // RESPAWN GUARD: the three floors after a wreck soak everything
+    if (guardActive(this.run)) {
+      this.invulnUntil = this.time.now + 300;
+      this.popup(this.ship.x, this.ship.y - 30, 'GUARD', '#f5c542');
+      return;
+    }
     if (kind === 'bullet') obj.destroy();
+
+    // PHASE SHIFT draft: a rolled dodge phases straight through an enemy hit
+    // (contact or fire) — asteroids are terrain, not enemies, so they still land
+    if ((kind === 'enemy' || kind === 'bullet') && Math.random() < dodgeChance(this.run)) {
+      this.invulnUntil = this.time.now + 400;
+      // PHASE WALKER evolution: phasing through a hit mends the hull
+      if (draftCount(this.run, 'e_dodge')) {
+        const max = shipStats(this.run).maxHp;
+        if (this.run.hp < max) {
+          this.run.hp = Math.min(max, this.run.hp + 5);
+          this.updateHud();
+        }
+        this.popup(this.ship.x, this.ship.y - 30, 'PHASE +5', '#35e0d0');
+      } else {
+        this.popup(this.ship.x, this.ship.y - 30, 'DODGE', '#35e0d0');
+      }
+      Sfx.blip();
+      return;
+    }
 
     // FORCEFIELD draft shield eats the hit first
     if (this.forcefieldUp) {
       this.forcefieldUp = false;
       this.invulnUntil = this.time.now + 600;
       this.nextForcefield = this.time.now
-        + (draftCount(this.run, 'd_shield') >= 2 ? 12000 : 18000);
+        + (draftCount(this.run, 'e_shield') ? 6000            // AEGIS FIELD
+           : draftCount(this.run, 'd_shield') >= 2 ? 12000 : 18000);
       this.popup(this.ship.x, this.ship.y - 30, 'FORCEFIELD DOWN', '#a85cf0');
       Sfx.hit();
       return;
@@ -1569,28 +1852,56 @@ class GameScene extends Phaser.Scene {
       });
       return;
     }
+    // VOID SPEAR ward: a 1-hit shield against Guests of the Void specifically
+    if (obj.isGuest && this.tryVoidWard()) {
+      this.invulnUntil = this.time.now + 600;
+      return;
+    }
 
     const base = kind === 'asteroid' ? 18
-               : kind === 'enemy' ? (isBoss ? bossStats(this.run.level).contactDmg : 25)
+               : kind === 'enemy' ? (isBoss ? bossStats(this.run.level).contactDmg
+                   : obj.kind === 'interceptor' ? 15   // -40% vs the standard 25 (kamikaze lunge nerf)
+                   : 25)
                : (obj.bossShot ? bossStats(this.run.level).bulletDmg : 10);
     let dmg = Math.max(1, Math.round((base + this.run.level)
       * (obj.dmgX || 1)                                        // THE STARBREAKER hits x50
       * diffStats(this.run.difficulty || 0).dmg
       * SECTORS[this.run.sector || 'safe'].dmgMult             // sector risk
+      * (obj.isGuest ? 1 - voidGuestDefense(this.run) / 100 : 1) // LIGHT WANDERER: dmg taken from Guests
       * (1 - defensePct(this.run) / 100)));
-    // past HARD, hits scale with the player's MAX hull — defense can't dodge it.
-    // NIGHTMARE contact is a guaranteed one-shot; bullets nearly so.
+    // past HARD, hits are floored at a fraction of the player's MAX hull so
+    // the static numbers can't fall behind a maxed ship. Defense counts here
+    // at half weight — see HEAVY_HIT for why it used to count for nothing.
     const d = this.run.difficulty || 0;
-    if (d >= BRUTAL_DIFF) {
-      const pmax = shipStats(this.run).maxHp;
-      const pct = kind === 'bullet' ? (d >= 5 ? 0.75 : 0.45)
-                                    : (d >= 5 ? 1.00 : 0.65);
-      dmg = Math.max(dmg, Math.round(pmax * pct * (obj.dmgX ? 1.5 : 1)));
+    const pmax = shipStats(this.run).maxHp;
+    const bite = heavyHitDamage(this.run, kind, obj.dmgX ? 1.5 : 1);
+    // Above HARD the band REPLACES the static number: the raw formula is
+    // lethal many times over up there (~519x on NIGHTMARE), so flooring it
+    // left every hit an instant kill no matter how much hull you bought.
+    // Below HARD it only CAPS — ordinary hits stay well under it, and no
+    // tier can ever be deadlier than the tier above it.
+    dmg = d >= BRUTAL_DIFF ? bite : Math.min(dmg, bite);
+
+    // LAST STAND: a hit that lands while the hull is healthy can wound but
+    // never delete. Once per floor — the reprieve is a chance to disengage,
+    // not a second life to farm on.
+    // ASTRONOMIC's REBIRTH (checked just below) is a FULL-HP revive, so it
+    // must win over a 1-HP reprieve — and must not burn the floor's charge.
+    const rebirthPending = obj.isGuest && voidWeaponChosen(this.run) === 'meteor'
+      && !this.voidReviveUsed;
+    if (dmg >= this.run.hp && this.run.hp >= pmax * LAST_STAND_THRESHOLD
+        && !this.lastStandUsed && !rebirthPending) {
+      this.lastStandUsed = true;
+      dmg = this.run.hp - 1;
+      this.popup(this.ship.x, this.ship.y - 44, 'LAST STAND', '#f5c542');
+      this.cameras.main.flash(300, 245, 197, 66);
+      this.invulnUntil = this.time.now + 2000;   // a beat to actually escape
     }
+
     this.run.hp -= dmg;
     this.popup(this.ship.x, this.ship.y - 30, '-' + dmg, '#e3242b');
     this.invulnUntil = this.time.now + 1400;
-    this.cameras.main.shake(150, 0.006);
+    this.quake(150, 0.006);
     Sfx.hit();
     // damage flicker: kill any previous one first — overlapping alpha tweens
     // could strand the ship dark ("black ship" bug)
@@ -1602,6 +1913,20 @@ class GameScene extends Phaser.Scene {
     });
     this.updateHud();
 
+    // ASTRONOMIC WANDERER passive: one full-HP rebirth if a Guest lands the
+    // killing blow — a per-life grace, not a run-wide one, so it comes back
+    // every time the ship relaunches
+    if (this.run.hp <= 0 && obj.isGuest && voidWeaponChosen(this.run) === 'meteor'
+        && !this.voidReviveUsed) {
+      this.voidReviveUsed = true;
+      this.run.hp = shipStats(this.run).maxHp;
+      this.popup(this.ship.x, this.ship.y - 40, 'ASTRONOMIC REBIRTH', '#ff8830');
+      this.cameras.main.flash(400, 255, 136, 48);
+      Sfx.levelup();
+      this.updateHud();
+      return;
+    }
+
     if (this.run.hp <= 0) {
       this.gameOver = true;
       this.explode(this.ship.x, this.ship.y, 40, [0xe3242b, 0xf2f2f2, 0xff8830]);
@@ -1612,6 +1937,21 @@ class GameScene extends Phaser.Scene {
       if (this.petSprite) this.petSprite.setVisible(false);
       if (this.hyperGfx) this.hyperGfx.setVisible(false);
       if (this.hyperFrame) this.hyperFrame.setVisible(false);
+
+      // TODAY'S EXPEDITION is ONE LIFE: the wreck ends it, the depth
+      // reached is the score, and the cores are banked on the way out.
+      if (this.run.daily) {
+        const floor = this.run.deepestFloor || this.run.level || 1;
+        const stats = this.runStats();
+        const result = finishDaily(floor);
+        noteRecords(this.run, false);
+        clearRun(true);
+        RNG.clear();
+        this.time.delayedCall(1000, () =>
+          this.scene.start('End', { daily: true, floor, result, stats })
+        );
+        return;
+      }
 
       // wreck penalty scales with the sector you chose (50% / 65% / 100%),
       // and death throws you back to FLOOR 1 of the current difficulty.
@@ -1633,10 +1973,16 @@ class GameScene extends Phaser.Scene {
       this.run.bountyBought = 0;
       this.run.placeRequest = null;
       this.clearDeployed();
+      const stats = this.runStats();
+      noteRecords(this.run, false);
+      // the life is over: its counters reset, the run-long ones carry on
+      this.run.lifeKills = 0;
+      this.run.lifeBossKills = 0;
+      this.run.startedAt = Date.now();
       saveRun(this.run);
       this.time.delayedCall(1000, () =>
         this.scene.start('End', {
-          penalty, credits: this.run.credits,
+          penalty, credits: this.run.credits, stats,
           diff: diffName(this.run.difficulty || 0)
         })
       );
@@ -1646,13 +1992,22 @@ class GameScene extends Phaser.Scene {
   levelUp() {
     this.run.level++;
     this.run.broken = 0;
+    this.run.deepestFloor = Math.max(this.run.deepestFloor || 1, this.run.level);
     this.bossKilled = false;   // next boss floor gets its own guardian
+    this.lastStandUsed = false;   // LAST STAND refreshes with the floor
     this.run.hp = Math.min(shipStats(this.run).maxHp, this.run.hp + 15);
     Sfx.levelup();
+    this.seedFloor();
 
-    // roll a floor event (25%) — shown under the level banner
-    const ev = Math.random() < 0.25
-      ? FLOOR_EVENTS[Math.floor(Math.random() * FLOOR_EVENTS.length)] : null;
+    // roll a floor event (25%) — shown under the level banner.
+    // The daily expedition keeps ITS event for the whole descent: that
+    // fixed twist is what makes the day's run its own puzzle.
+    let ev = null;
+    if (this.run.daily) {
+      ev = FLOOR_EVENTS.find(e => e.id === this.run.dailyMods.event) || null;
+    } else {
+      ev = RNG.rand() < 0.25 ? RNG.pick(FLOOR_EVENTS) : null;
+    }
     this.run.floorEvent = ev ? ev.id : null;
 
     const banner = this.add.text(this.scale.width / 2, this.scale.height / 2 - 60,
@@ -1664,6 +2019,22 @@ class GameScene extends Phaser.Scene {
       duration: 1600, ease: 'Cubic.easeIn',
       onComplete: () => banner.destroy()
     });
+    // respawn guard countdown / expiry, announced under the level banner
+    if (this.run.guardUntilFloor) {
+      const left = guardFloorsLeft(this.run);
+      const msg = left > 0 ? 'RESPAWN GUARD — ' + left + ' floor' + (left === 1 ? '' : 's') + ' left'
+                           : 'RESPAWN GUARD EXPIRED';
+      const gb = this.add.text(this.scale.width / 2, this.scale.height / 2 + 10, msg, {
+        fontFamily: 'monospace', fontSize: '16px',
+        color: left > 0 ? '#f5c542' : '#888888', fontStyle: 'bold'
+      }).setOrigin(0.5).setDepth(25);
+      this.tweens.add({
+        targets: gb, alpha: 0, y: gb.y - 26, duration: 2000, ease: 'Cubic.easeIn',
+        onComplete: () => gb.destroy()
+      });
+      if (left <= 0) this.run.guardUntilFloor = 0;
+    }
+
     if (ev) {
       const evb = this.add.text(this.scale.width / 2, this.scale.height / 2 - 20,
         ev.name + ' — ' + ev.desc, {
@@ -1680,8 +2051,10 @@ class GameScene extends Phaser.Scene {
       this.time.delayedCall(1200, () => {
         if (!this.gameOver && !this.bossActive && !this.bossKilled) this.spawnBoss(false, true);
       });
-    } else if (this.run.level >= 4) {
+    } else if (this.run.level >= 4 && !this.run.daily) {
       // from floor 4 on, the player picks the next sector's risk level
+      // (the daily is locked to the sector its seed drew — same risk for
+      // everyone, or the depth score would mean nothing)
       this.time.delayedCall(400, () => this.openOverlay('Sector'));
     }
     this.updateHud();
@@ -1695,9 +2068,11 @@ class GameScene extends Phaser.Scene {
       ws.bulletKey
     );
     b.setTint(ws.rarity.color).setRotation(ang).setDepth(4);
-    if (Math.random() < 0.10 * draftCount(this.run, 'd_crit')) {
-      dmg *= 2;
-      b.setScale(1.4);   // crits fly visibly bigger
+    // DEATH MATRIX evolution: +15% crit rate and crits land for x3
+    const evoCrit = draftCount(this.run, 'e_crit');
+    if (Math.random() < 0.10 * draftCount(this.run, 'd_crit') + 0.15 * evoCrit) {
+      dmg *= evoCrit ? 3 : 2;
+      b.setScale(evoCrit ? 1.7 : 1.4);   // crits fly visibly bigger
     }
     // BULLET MASS skill: bigger rounds (arcade body scales with the sprite)
     const bMass = 1 + 0.10 * skillLevel(this.run, 'bullet_size');
@@ -1715,8 +2090,10 @@ class GameScene extends Phaser.Scene {
   tryFire(time) {
     if (this.gameOver) return;
     // TRIPLE TRIGGER: every equipped weapon fires in parallel, but each on its
-    // OWN cooldown — a shotgun never inherits the SMG's fire rate.
+    // OWN cooldown — a shotgun never inherits the SMG's fire rate. The
+    // trade-off for firing all three at once: each shoots 25% slower.
     const multishot = hasSkill(this.run, 'multishot');
+    const msRate = multishot ? 1 / 0.75 : 1;
     const rateBoost = (1 + 0.10 * draftCount(this.run, 'd_rate'))  // RAPID CYCLER
       * (1 + 0.05 * skillLevel(this.run, 'atk_speed'));            // ATTACK SPEED skill
     const hyperBoost = time < this.hyperUntil ? 1 + this.hyperDmg : 1;
@@ -1728,7 +2105,7 @@ class GameScene extends Phaser.Scene {
       if (!multishot && idx !== this.run.active) return;
       if (time < (this.lastShots[idx] || 0)) return;
       const ws = weaponStats(wpn);
-      this.lastShots[idx] = time + ws.fireRate / rateBoost;
+      this.lastShots[idx] = time + (ws.fireRate * msRate) / rateBoost;
       anyFired = true;
       if (idx === this.run.active) activeFired = true;
       const dmgMult = shipMult * damageMult(this.run, wpn.type);
@@ -1742,7 +2119,7 @@ class GameScene extends Phaser.Scene {
     if (activeFired) {
       const active = this.run.weapons[this.run.active];
       const st = weaponStats(active);
-      const side = draftCount(this.run, 'd_side');
+      const side = draftCount(this.run, 'd_side') + 2 * draftCount(this.run, 'e_side');
       for (let s = 0; s < side; s++) {
         const ang = this.ship.rotation + (s % 2 === 0 ? 0.6 : -0.6);
         this.spawnBullet(st, active.type, ang,
@@ -1822,7 +2199,7 @@ class GameScene extends Phaser.Scene {
       targets: ring, scale: 16, alpha: 0, duration: 500, ease: 'Cubic.easeOut',
       onComplete: () => ring.destroy()
     });
-    this.cameras.main.shake(250, 0.008);
+    this.quake(250, 0.008);
     Sfx.explode();
 
     // damage + knock everything away from the ship
@@ -1866,14 +2243,15 @@ class GameScene extends Phaser.Scene {
       onComplete: () => { beam.destroy(); zone.destroy(); }
     });
     this.explode(x, y, 30, [0xf5c542, 0xff8830, 0xffffff]);
-    this.cameras.main.shake(300, 0.01);
+    this.quake(300, 0.01);
     Sfx.explode();
 
+    // anything whose body clips the blast circle takes the hit, edge included
     this.enemies.getChildren().slice().forEach(e => {
-      if (e.active && Phaser.Math.Distance.Between(x, y, e.x, e.y) < radius) this.damageEnemy(e, dmg);
+      if (e.active && Phaser.Math.Distance.Between(x, y, e.x, e.y) < radius + this.targetRadius(e)) this.damageEnemy(e, dmg);
     });
     this.asteroids.getChildren().slice().forEach(a => {
-      if (a.active && Phaser.Math.Distance.Between(x, y, a.x, a.y) < radius) this.damageAsteroid(a, dmg);
+      if (a.active && Phaser.Math.Distance.Between(x, y, a.x, a.y) < radius + this.targetRadius(a)) this.damageAsteroid(a, dmg);
     });
   }
 
@@ -2060,31 +2438,47 @@ class GameScene extends Phaser.Scene {
                    ? (this.nearestOf(this.asteroids, pet.x, pet.y) || this.nearestOf(this.enemies, pet.x, pet.y))
                  :   this.nearestOf(this.asteroids, pet.x, pet.y);
 
-    if (target) {
+    // COLLECTOR and MINER still have to reach their work in person; every
+    // other fighter now escorts the owner and lets homing shots do the reaching
+    const chaser = this.petType === 'collector' || this.petType === 'miner';
+    if (chaser && target) {
       const d = Phaser.Math.Distance.Between(pet.x, pet.y, target.x, target.y);
       if (this.petType === 'collector') {
         this.petMoveToward(target, dt);              // fly all the way to the chest
         if (d < 26) this.openChest(target);          // pop it open on contact
       } else {
-        // fighters close to combat range, then engage in person
-        const range = this.petType === 'sniper' ? 380 : 150;
-        // dragon: serial volleys at DOUBLE the owner's current fire rate
-        const rate = this.petType === 'miner' ? 900
-                   : this.petType === 'sniper' ? 2400 - 120 * pLv
-                   : this.petType === 'bomber' ? 1900 - 80 * pLv
-                   : this.petType === 'dragon'
-                     ? Math.max(120, weaponStats(this.run.weapons[this.run.active]).fireRate / 2)
-                   : 1000;
-        if (d > range) this.petMoveToward(target, dt);
-        if (d < range + 90 && time > this.petNextAct) {
-          this.petNextAct = time + Math.max(400, rate);
+        // MINER: close in and drill the rock up close
+        if (d > 150) this.petMoveToward(target, dt);
+        if (d < 240 && time > this.petNextAct) {
+          this.petNextAct = time + 900;
           this.petFire(target);
         }
       }
-    } else {
-      // no work left — drift back to the owner's side
-      pet.x += (homeX - pet.x) * 0.06;
-      pet.y += (homeY - pet.y) * 0.06;
+      return;
+    }
+
+    // combat pets: hover at the owner's shoulder, never charge the enemy —
+    // fire homing shots at anything inside a generous engagement range
+    pet.x += (homeX - pet.x) * 0.10;
+    pet.y += (homeY - pet.y) * 0.10;
+    if (target) {
+      const aimAng = Phaser.Math.Angle.Between(pet.x, pet.y, target.x, target.y);
+      pet.setRotation(aimAng + (pet.rotOffset || 0));
+      const d = Phaser.Math.Distance.Between(pet.x, pet.y, target.x, target.y);
+      // VOID DRAGON: a burst of DRAGON_VOLLEY heavy rounds back to back.
+      // Its level buys exactly two things — how often the volley comes and
+      // how hard each round hits — so levelling it never changes the shape
+      // of the attack, only its weight. (It used to inherit the player's
+      // weapon fire rate, which made a void loadout silently gut the pet.)
+      const rate = this.petType === 'sniper' ? 2400 - 120 * pLv
+                 : this.petType === 'bomber' ? 1900 - 80 * pLv
+                 : this.petType === 'dragon' ? Math.max(900, 2400 - 150 * pLv)
+                 : 1000;
+      if (d < 620 && time > this.petNextAct) {
+        this.petNextAct = time + Math.max(400, rate);
+        if (this.petType === 'dragon') this.dragonVolley(target);
+        else this.petFire(target);
+      }
     }
   }
 
@@ -2097,6 +2491,26 @@ class GameScene extends Phaser.Scene {
     pet.x += Math.cos(ang) * spd * dt;
     pet.y += Math.sin(ang) * spd * dt;
     pet.setRotation(ang + (pet.rotOffset || 0));
+  }
+
+  // the dragon's signature: DRAGON_VOLLEY rounds fired in quick succession,
+  // re-aimed each shot so the burst tracks a moving target.
+  // If the original target dies partway through — which a heavy burst makes
+  // likely — the remaining rounds RE-ACQUIRE instead of being thrown away,
+  // otherwise levelling the pet's damage would silently cost it shots.
+  dragonVolley(target) {
+    for (let i = 0; i < DRAGON_VOLLEY; i++) {
+      this.time.delayedCall(i * DRAGON_VOLLEY_GAP, () => {
+        if (this.gameOver || !this.petSprite) return;
+        let t = target;
+        if (!t || !t.active) {
+          const p = this.petSprite;
+          t = this.nearestOf(this.enemies, p.x, p.y, 620)
+            || this.nearestOf(this.asteroids, p.x, p.y, 620);
+        }
+        if (t) this.petFire(t);
+      });
+    }
   }
 
   petFire(target) {
@@ -2122,6 +2536,13 @@ class GameScene extends Phaser.Scene {
                  * damageMult(this.run);
     // the dragon rends the void: double damage against event guests
     if (type === 'dragon' && target && target.isGuest) b.dmg *= 2;
+    if (type === 'dragon') {
+      b.voidSource = true;        // kills flash a void-purple explosion
+      b.setScale(DRAGON_BULLET_SCALE);
+      if (b.body && b.body.setSize) {
+        b.body.setSize(b.width * DRAGON_BULLET_SCALE, b.height * DRAGON_BULLET_SCALE, true);
+      }
+    }
     if (type === 'bomber') b.petBomb = true;   // AoE on impact
     this.physics.velocityFromRotation(ang, type === 'sniper' ? 760 : 540, b.body.velocity);
     this.time.delayedCall(1300, () => { if (b.active) b.destroy(); });
@@ -2180,7 +2601,7 @@ class GameScene extends Phaser.Scene {
     } else if (loot.kind === 'maxhp') {
       const add = Math.min(loot.amount, 300 - (this.run.bonusHp || 0));
       if (add > 0) { this.run.bonusHp = (this.run.bonusHp || 0) + add; this.run.hp += add; }
-      else this.run.credits += loot.amount * 25;   // capped → pays credits instead
+      else this.award(loot.amount * 25);           // capped → pays credits instead
     } else if (loot.kind === 'defense') {
       this.run.defense = Math.min(60, (this.run.defense || 0) + loot.amount);
     } else if (loot.kind === 'void') {
@@ -2189,10 +2610,10 @@ class GameScene extends Phaser.Scene {
       if ((this.run.dmgBonus || 0) < 1) {
         this.run.dmgBonus = Math.min(1, (this.run.dmgBonus || 0) + loot.amount / 100);
       } else {
-        this.run.credits += loot.amount * 25;      // capped → pays credits instead
+        this.award(loot.amount * 25);              // capped → pays credits instead
       }
     } else {
-      this.run.credits += loot.amount;
+      this.award(loot.amount);
     }
 
     // opening animation: squash-pop, rarity burst, then reveal the loot
@@ -2592,6 +3013,13 @@ class GameScene extends Phaser.Scene {
             e.x + Math.cos(ang) * 22, e.y + Math.sin(ang) * 22, 'b_railgun');
           b.setTint(0xa85cf0).setRotation(ang).setDepth(4);
           b.dmgX = e.dmgX;
+          // The bullet must carry the shooter's Guest identity. Without it
+          // crash() saw a plain bullet, which silently broke all three void
+          // passives that key off `obj.isGuest`: ASTRONOMIC's REBIRTH revive,
+          // the SPEAR's ward, and LIGHT WANDERER's damage reduction — every
+          // one of them only worked when a Guest physically rammed you, and
+          // Guests kill with lasers far more often than with their hulls.
+          b.isGuest = !!e.isGuest;
           this.physics.velocityFromRotation(ang, 380, b.body.velocity);
           this.time.delayedCall(2400, () => { if (b.active) b.destroy(); });
         } else if (e.kind !== 'interceptor') {
@@ -2637,7 +3065,7 @@ class GameScene extends Phaser.Scene {
     }
 
     // NANOBOTS draft + REGEN CORE skill: passive regen
-    const regen = draftCount(this.run, 'd_regen');
+    const regen = draftCount(this.run, 'd_regen') + 5 * draftCount(this.run, 'e_regen');
     if (regen && time > (this.nextRegen || 0)) {
       this.nextRegen = time + 3000;
       const max = shipStats(this.run).maxHp;
@@ -2657,19 +3085,25 @@ class GameScene extends Phaser.Scene {
     }
 
     // FORCEFIELD draft: recharges on a timer
-    const ffLv = draftCount(this.run, 'd_shield');
+    const ffLv = draftCount(this.run, 'd_shield') + draftCount(this.run, 'e_shield');
     if (ffLv && !this.forcefieldUp && time > this.nextForcefield) {
       this.forcefieldUp = true;
     }
     if (!this.ffGfx) {
       this.ffGfx = this.add.circle(0, 0, 34).setStrokeStyle(2, 0xa85cf0, 0.7).setDepth(6).setVisible(false);
       this.guardGfx = this.add.circle(0, 0, 38).setStrokeStyle(1, 0x35e0d0, 0.6).setDepth(6).setVisible(false);
+      // respawn guard: a thicker gold ring, unmistakably different from the
+      // purple forcefield and the cyan pet shield
+      this.respawnGfx = this.add.circle(0, 0, 44).setStrokeStyle(3, 0xf5c542, 0.8).setDepth(6).setVisible(false);
     }
     this.ffGfx.setVisible(this.forcefieldUp).setPosition(this.ship.x, this.ship.y);
     this.guardGfx.setVisible(this.petShieldUp).setPosition(this.ship.x, this.ship.y);
+    const guarded = guardActive(this.run);
+    this.respawnGfx.setVisible(guarded).setPosition(this.ship.x, this.ship.y);
+    if (guarded) this.respawnGfx.setScale(1 + Math.sin(time * 0.005) * 0.06);
 
     // ORBIT DRONE draft: keep sprite count in sync, orbit + shoot
-    const droneN = draftCount(this.run, 'd_drone');
+    const droneN = draftCount(this.run, 'd_drone') + 2 * draftCount(this.run, 'e_drone');
     while (this.droneSprites.length < droneN) {
       const ds = this.add.image(this.ship.x, this.ship.y, 'pet_gunner')
         .setTint(0xa85cf0).setScale(0.9).setDepth(6);
@@ -2696,11 +3130,25 @@ class GameScene extends Phaser.Scene {
 
     // deployable ground turrets: cannon fires, mender heals nearby owner
     this.deployed.forEach(dp => {
+      // deployables used to be fully static once placed and got stranded as
+      // the ship moved away — drift back toward the ship once it wanders
+      // outside the turret's own effective range
+      const followRange = dp.key === 'mender' ? 140 : dp.key === 'frost' ? (dp.radius || 150) : 260;
+      const shipDist = Phaser.Math.Distance.Between(dp.sprite.x, dp.sprite.y, this.ship.x, this.ship.y);
+      if (shipDist > followRange) {
+        const fa = Phaser.Math.Angle.Between(dp.sprite.x, dp.sprite.y, this.ship.x, this.ship.y);
+        dp.sprite.x += Math.cos(fa) * 110 * dt;
+        dp.sprite.y += Math.sin(fa) * 110 * dt;
+        if (dp.ring) dp.ring.setPosition(dp.sprite.x, dp.sprite.y);
+      }
       // VOID TRIGGER: every 5s the head spins a full circle, spraying a rapid
       // volley outward as it turns
+      // Levelling it buys FREQUENCY and DAMAGE, not more rounds: the ring
+      // count is fixed so the spiral keeps its readable shape, and the
+      // rounds are heavy void slugs rather than pinpricks.
       if (dp.key === 'voidspin' && time > dp.nextAct) {
-        dp.nextAct = time + 5000;
-        const n = 16 + 2 * dp.lv;
+        dp.nextAct = time + Math.max(1800, 5000 - 300 * dp.lv);
+        const n = VOID_SPIN_ROUNDS;
         for (let i = 0; i < n; i++) {
           this.time.delayedCall(i * 40, () => {
             if (!dp.sprite.active || this.gameOver) return;
@@ -2708,7 +3156,13 @@ class GameScene extends Phaser.Scene {
             dp.sprite.setRotation(ba);
             const vb = this.petEnemyBullets.create(dp.sprite.x, dp.sprite.y, 'b_smg');
             vb.setTint(0xa85cf0).setRotation(ba).setDepth(4);
-            vb.dmg = (3 + this.run.level * 0.8) * (1 + 0.2 * (dp.lv - 1))
+            vb.voidSource = true;   // kills flash a void-purple explosion
+            vb.setScale(VOID_SPIN_BULLET_SCALE);
+            if (vb.body && vb.body.setSize) {
+              vb.body.setSize(vb.width * VOID_SPIN_BULLET_SCALE,
+                              vb.height * VOID_SPIN_BULLET_SCALE, true);
+            }
+            vb.dmg = (3 + this.run.level * 0.8) * (1 + 0.35 * (dp.lv - 1))
                      * turretAmp(this.run) * damageMult(this.run);
             this.physics.velocityFromRotation(ba, 520, vb.body.velocity);
             this.time.delayedCall(1400, () => { if (vb.active) vb.destroy(); });
@@ -2724,8 +3178,14 @@ class GameScene extends Phaser.Scene {
           dp.sprite.setRotation(ang);
           const b = this.petEnemyBullets.create(dp.sprite.x, dp.sprite.y, 'b_pistol');
           b.setTint(0xe3242b).setRotation(ang).setDepth(4);
-          // TURRET MATRIX skill + TURRET AMP draft boost deployables
-          b.dmg = (4 + 2 * dp.lv) * turretAmp(this.run) * damageMult(this.run);
+          // TURRET MATRIX skill + TURRET AMP draft boost deployables.
+          // The floor term matters: this used to be a flat 4 + 2*lv, which
+          // never scaled with anything. A level-3 cannon dealt 10 damage on
+          // floor 15 — it fired, hit, and did nothing you could see, which
+          // reads exactly like a turret that doesn't work. Scaled with the
+          // floor it stays relevant, matching how the VOID TRIGGER scales.
+          b.dmg = (4 + 2 * dp.lv + this.run.level * (1 + 0.3 * dp.lv))
+                  * turretAmp(this.run) * damageMult(this.run);
           this.physics.velocityFromRotation(ang, 560, b.body.velocity);
           this.time.delayedCall(1100, () => { if (b.active) b.destroy(); });
         }

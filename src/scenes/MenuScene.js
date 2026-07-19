@@ -32,17 +32,26 @@ class MenuScene extends Phaser.Scene {
       return;
     }
 
-    // an F5 mid-run leaves a sessionStorage save — offer to continue it.
-    // Closing the tab wipes the save: every new visit starts from zero.
+    // The parked run now lives in localStorage: closing the tab no longer
+    // throws the climb away, so CONTINUE is the normal way back in.
     const saved = loadRun();
+    const meta = loadMeta();
 
-    const start = this.add.text(cx, cy + 40, saved ? '[ CONTINUE ]' : '[ LAUNCH ]', {
+    const start = this.add.text(cx, cy + 20, saved ? '[ CONTINUE ]' : '[ LAUNCH ]', {
       fontFamily: 'monospace', fontSize: '26px', color: '#f2f2f2', fontStyle: 'bold'
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
     this.tweens.add({
       targets: start, alpha: 0.3, duration: 600, yoyo: true, repeat: -1
     });
+
+    if (saved) {
+      this.add.text(cx, cy + 42,
+        'floor ' + (saved.level || 1) + ' · ' + diffName(saved.difficulty || 0)
+        + ' · CR ' + fmtCr(saved.credits || 0), {
+        fontFamily: 'monospace', fontSize: '12px', color: '#888888'
+      }).setOrigin(0.5);
+    }
 
     start.on('pointerdown', () => {
       Sfx.unlock();
@@ -55,20 +64,82 @@ class MenuScene extends Phaser.Scene {
       }
     });
 
+    // ---------- TODAY'S EXPEDITION ----------
+    const done = dailyDone();
+    const res = dailyResult();
+    const daily = this.add.text(cx, cy + 72,
+      done ? '[ EXPEDITION LOGGED ]' : "[ TODAY'S EXPEDITION ]", {
+        fontFamily: 'monospace', fontSize: '19px',
+        color: done ? '#555555' : '#5cf0e0', fontStyle: 'bold'
+      }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    const mods = dailyModifiers(todayKey());
+    this.add.text(cx, cy + 93,
+      done
+        ? 'floor ' + res.floor + ' · +' + res.cores + ' core' + (res.cores === 1 ? '' : 's')
+          + ' — next seed at 00:00 UTC'
+        : 'one life · one seed · ' + WEAPON_TYPES[mods.wpn].name + ' · '
+          + mods.eventName + ' · ' + SECTORS[mods.sector].name, {
+      fontFamily: 'monospace', fontSize: '11px', color: done ? '#555555' : '#888888'
+    }).setOrigin(0.5);
+
+    if (!done) {
+      this.tweens.add({ targets: daily, alpha: 0.45, duration: 900, yoyo: true, repeat: -1 });
+      daily.on('pointerdown', () => {
+        Sfx.unlock();
+        Sfx.blip();
+        // a half-finished expedition (tab closed mid-run) resumes; the day
+        // is only spent once finishDaily banks it
+        const parked = loadRun(true);
+        this.registry.set('run', parked || newDailyRun());
+        this.scene.start('Game', { fresh: false });
+      });
+    }
+
+    // ---------- forge + new run ----------
+    const forge = this.add.text(cx - 90, cy + 122, '[ CORE FORGE ◈ ' + meta.cores + ' ]', {
+      fontFamily: 'monospace', fontSize: '14px', color: meta.cores > 0 ? '#5cf0e0' : '#888888'
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    forge.on('pointerdown', () => {
+      Sfx.unlock();
+      Sfx.blip();
+      this.scene.start('Core');
+    });
+
     if (saved) {
-      const fresh = this.add.text(cx, cy + 72, '[ NEW RUN ]', {
+      const fresh = this.add.text(cx + 90, cy + 122, '[ NEW RUN ]', {
         fontFamily: 'monospace', fontSize: '14px', color: '#888888'
       }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+      // wiping a real climb deserves a second tap, not a stray click
+      let armed = false;
       fresh.on('pointerdown', () => {
         Sfx.unlock();
         Sfx.blip();
-        try { sessionStorage.removeItem('sb_run'); } catch (e) {}
+        if (!armed) {
+          armed = true;
+          fresh.setText('[ ERASE RUN? ]').setColor('#e3242b');
+          this.time.delayedCall(2500, () => {
+            if (armed && fresh.scene) { armed = false; fresh.setText('[ NEW RUN ]').setColor('#888888'); }
+          });
+          return;
+        }
+        clearRun(false);
         this.scene.start('Game', { fresh: true });
       });
     }
 
-    const settings = this.add.text(cx, cy + 95, '[ SETTINGS ]', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#888888'
+    // personal records — the reason the save now persists
+    if (meta.records.bestFloor) {
+      this.add.text(cx, cy + 148,
+        'best: floor ' + meta.records.bestFloor + ' on ' + diffName(meta.records.bestDiff || 0)
+        + '  ·  ' + fmtCr(meta.records.kills || 0) + ' pirates  ·  ' + (meta.records.runs || 0) + ' runs'
+        + (meta.records.won ? '  ·  ★ STARBREAKER FELLED' : ''), {
+        fontFamily: 'monospace', fontSize: '11px', color: '#555555'
+      }).setOrigin(0.5);
+    }
+
+    const settings = this.add.text(cx, cy + 172, '[ SETTINGS ]', {
+      fontFamily: 'monospace', fontSize: '15px', color: '#888888'
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
     settings.on('pointerdown', () => {

@@ -50,9 +50,16 @@ const config = {
       debug: false
     }
   },
+  // Keyboard listens on WINDOW, not the canvas. Entering fullscreen moves the
+  // canvas into the browser's top layer and focus lands on the document —
+  // a canvas-targeted listener stops hearing WASD and the ship goes dead
+  // until the tab is re-focused (player report: F11 kills the controls).
+  input: {
+    keyboard: { target: window }
+  },
   scene: [BootScene, MenuScene, GameScene, ShopScene, SkillScene, PetScene,
           DraftScene, SectorScene, CollectionScene, TurretScene, VoidShopScene,
-          SettingsScene, EndScene, EndingScene]
+          SettingsScene, CoreScene, EndScene, EndingScene]
 };
 
 const game = new Phaser.Game(config);
@@ -116,3 +123,39 @@ window.addEventListener('blur', () => {
     if (s.input && s.input.keyboard) s.input.keyboard.resetKeys();
   });
 });
+
+// ---------- input recovery ----------
+// Hand focus back to the canvas and make sure every live scene's input
+// plugin is switched on. Deliberately does NOT reset keys: this runs on
+// every click and keypress, and resetKeys() there would release a held W
+// the instant the player clicked to shoot.
+function refocusInput() {
+  const c = game.canvas;
+  if (c && document.activeElement !== c) {
+    if (!c.hasAttribute('tabindex')) c.setAttribute('tabindex', '0');
+    try { c.focus({ preventScroll: true }); } catch (e) { c.focus(); }
+  }
+  game.scene.getScenes(true).forEach(s => {
+    if (!s.input) return;
+    if (s.input.keyboard) s.input.keyboard.enabled = true;
+    s.input.enabled = true;
+  });
+}
+
+// After a fullscreen change the canvas is re-parented and its bounds move,
+// and the browser swallows the keyups of anything held across the switch.
+// Here — and only here — a full reset is the right thing.
+document.addEventListener('fullscreenchange', () => {
+  setTimeout(() => {
+    game.scale.refresh();
+    game.scene.getScenes(true).forEach(s => {
+      if (s.input && s.input.keyboard) s.input.keyboard.resetKeys();
+    });
+    refocusInput();
+  }, 80);
+});
+
+// A click or a keypress must always be able to bring control back, whatever
+// stranded it — clicking is the player's instinct, so make that work.
+window.addEventListener('pointerdown', refocusInput, true);
+window.addEventListener('keydown', refocusInput, true);

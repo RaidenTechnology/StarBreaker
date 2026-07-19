@@ -142,6 +142,12 @@ class ShopScene extends Phaser.Scene {
 
   buyOffer(o) {
     if (o.sold) return;
+    // committed to a void weapon — the Supply Station's slot weapons are
+    // off the table until a fresh run starts
+    if (voidWeaponChosen(this.run)) {
+      this.deny('VOID LOADOUT — WEAPONS LOCKED');
+      return;
+    }
     if (this.run.weapons.length >= MAX_WEAPON_SLOTS) {
       this.deny('SLOTS FULL — SELL A WEAPON FIRST');
       return;
@@ -231,7 +237,7 @@ class ShopScene extends Phaser.Scene {
     if (this.run.credits < cost) { this.deny(); return; }
     this.run.credits -= cost;
     // fuse: +1 rarity (10% lucky +2), keep the better level, keep mods/evolution
-    const jump = Math.random() < 0.10 ? 2 : 1;
+    const jump = RNG.rand() < 0.10 ? 2 : 1;
     a.rarity = Math.min(a.rarity + jump, maxRarity(this.run));
     a.level = Math.max(a.level, b.level);
     a.mod = a.mod || b.mod;
@@ -450,6 +456,14 @@ class ShopScene extends Phaser.Scene {
     // --- right column: weapon upgrade + reforge + ship level + hull tier + turret bay
     const ux = this.ox + 765;
 
+    // a void loadout empties the weapon slots entirely — nothing here to
+    // upgrade/reforge, that gear now lives in the Void Bazaar [V]
+    if (!this.run.weapons.length) {
+      D(this.add.rectangle(ux, 317, 350, 44, 0x111111).setStrokeStyle(2, 0xa85cf0, 0.7));
+      D(this.add.text(ux, 317, 'VOID LOADOUT — manage in the Void Bazaar [V]', {
+        fontFamily: 'monospace', fontSize: '12px', color: '#a85cf0', fontStyle: 'bold'
+      }).setOrigin(0.5));
+    } else {
     const wpn = this.run.weapons[this.run.active];
     const r = RARITIES[wpn.rarity];
     const st = weaponStats(wpn);
@@ -485,6 +499,7 @@ class ShopScene extends Phaser.Scene {
     D(this.add.text(ux + 115, 324, 'CR ' + fmtCr(reforgePrice(wpn)), {
       fontFamily: 'monospace', fontSize: '11px', color: '#f5c542'
     }).setOrigin(0.5));
+    }
 
     // --- ship LEVEL: credit-bought, +10 HP / +5% DMG per level (like weapons)
     const sLv = this.run.shipLevel || 1;
