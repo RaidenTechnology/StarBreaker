@@ -36,7 +36,7 @@ const SHIP_TYPES = {
 // Nodes with `costs` are multi-level: each purchase raises the level, price scales.
 const SKILLS = [
   // tier 0 — roots
-  { id: 'prospector1',   tier: 0, col: -1, name: 'PROSPECTOR I',    desc: '+5% credits',                 reqBroken: 20,  cost: 100 },
+  { id: 'prospector1',   tier: 0, col: -1, name: 'PROSPECTOR I',    desc: '+5% credits · half on VOID', reqBroken: 20,  cost: 100 },
   { id: 'wpn_pistol',    tier: 0, col: 0,  name: 'PISTOL MASTERY',  desc: '+25% pistol damage',          reqBroken: 30,  cost: 150 },
   { id: 'scavenger1',    tier: 0, col: 1,  name: 'SCAVENGER I',     desc: '+50% chest find chance',      reqBroken: 40,  cost: 200 },
   // tier 1
@@ -48,7 +48,7 @@ const SKILLS = [
   { id: 'damage_core',   tier: 2, col: 0,  name: 'DAMAGE CORE',     desc: '+8% ALL damage / lv',         reqBroken: 140, costs: [400, 1200, 3500, 9000, 20000], req: 'weapon_damage' },
   { id: 'scavenger2',    tier: 2, col: 1,  name: 'SCAVENGER II',    desc: 'chest find x2.25 total',      reqBroken: 160, cost: 600, req: 'scavenger1' },
   // tier 3
-  { id: 'prospector2',   tier: 3, col: -1, name: 'PROSPECTOR II',   desc: '+10% credits',                reqBroken: 180, cost: 700, req: 'prospector1' },
+  { id: 'prospector2',   tier: 3, col: -1, name: 'PROSPECTOR II',   desc: '+10% credits · half on VOID', reqBroken: 180, cost: 700, req: 'prospector1' },
   { id: 'engineer',      tier: 3, col: 0,  name: 'ENGINEER',        desc: 'upgrades 15% cheaper',        reqBroken: 200, cost: 900 },
   { id: 'treasure1',     tier: 3, col: 1,  name: 'TREASURE EYE I',  desc: 'chest loot +1 rarity',        reqBroken: 240, cost: 1100, req: 'scavenger1' },
   // tier 4
@@ -1058,7 +1058,7 @@ const DRAFTS = [
   { id: 'd_speed',   name: 'ION THRUST',   desc: '+10% ship speed',       max: 3 },
   { id: 'd_maxhp',   name: 'PLATING',      desc: '+15 max HP (and heal)', max: 5 },
   { id: 'd_regen',   name: 'NANOBOTS',     desc: '+1 HP every 3s',        max: 3 },
-  { id: 'd_credits', name: 'GOLD SCANNER', desc: '+15% credits',          max: 4 },
+  { id: 'd_credits', name: 'GOLD SCANNER', desc: '+15% credits · half on VOID', max: 4 },
   { id: 'd_magnet',  name: 'MAGNET',       desc: 'pulls chests to you',   max: 2 },
   { id: 'd_crit',    name: 'CRIT MATRIX',  desc: '10% chance x2 damage',  max: 3 },
   { id: 'd_xp',      name: 'DATA CORE',    desc: '+25% XP gain',          max: 3 },
@@ -1086,7 +1086,7 @@ const DRAFTS = [
   { id: 'e_drone',    evoOf: 'd_drone',    name: 'DRONE SWARM',      desc: 'EVOLVED · +2 orbiting drones',     max: 1 },
   { id: 'e_shield',   evoOf: 'd_shield',   name: 'AEGIS FIELD',      desc: 'EVOLVED · shield every 6s',        max: 1 },
   { id: 'e_vs_boss',  evoOf: 'd_vs_boss',  name: 'GODSLAYER',        desc: 'EVOLVED · +60% dmg to bosses',     max: 1 },
-  { id: 'e_credits',  evoOf: 'd_credits',  name: 'MIDAS SCANNER',    desc: 'EVOLVED · +60% credits',           max: 1 },
+  { id: 'e_credits',  evoOf: 'd_credits',  name: 'MIDAS SCANNER',    desc: 'EVOLVED · +60% credits · half on VOID', max: 1 },
   { id: 'e_xp',       evoOf: 'd_xp',       name: 'NEURAL LINK',      desc: 'EVOLVED · +75% XP gain',           max: 1 },
 
   // ---- PREMIUM CARDS ----
@@ -1146,15 +1146,17 @@ function draftCount(run, id) {
 // STILLNESS with the spear and then switching left time stopping every 15
 // seconds for a weapon you no longer carried, which read as a bug.
 //
-// The capstones are a SET now — taking one grants all three (DraftScene.pick),
-// since only the armament you carry is ever offered its own card and the other
-// two were therefore unreachable for that run by construction. So the gate is
-// gone deliberately, and what stops a capstone firing is the mechanic it hooks
-// into rather than a flag: no meteor lands, no JUDGEMENT; nothing is shocked,
-// no STORM CROWN. The spear's time stop is the one that carries across, which
-// is the actual gift here.
+// The capstones are OWNED as a set — taking one grants all three
+// (DraftScene.pick), since only the armament you carry is ever offered its own
+// card and the other two were otherwise unreachable for that run. But only ONE
+// is ever LIVE: the one belonging to the armament currently equipped. Owning
+// the set is what makes swapping void weapons a real decision instead of a
+// downgrade; firing all three at once would just be three capstones.
 function premiumActive(run, id) {
-  return !!draftCount(run, id);
+  if (!draftCount(run, id)) return false;
+  const d = draftById(id);
+  if (d && d.reqVoid && voidWeaponChosen(run) !== d.reqVoid) return false;
+  return true;
 }
 
 function draftXpNeeded(lv) {
@@ -1469,6 +1471,37 @@ function creditMult(run) {
   return m;
 }
 
+// Void credits answer to the credit perks too — the whole PROSPECTOR / GOLD
+// SCANNER / MIDAS line was dead weight for anyone chasing the event economy.
+//
+// Deliberately NOT creditMult: that folds in the sector reward, the goldrush
+// event and the ascension multiplier (5^difficulty), which on NIGHTMARE is a
+// ~10.000x term. Void credits are a scarce hand-counted currency — an armament
+// is 40-80, a stone 50-70, maxing a weapon ~670 — and running them through that
+// would buy out the entire bazaar in a single floor.
+//
+// So: the PERK terms only, at half weight. Everything maxed comes to +168%
+// before the weight and lands at x1.84 after it — a credit-invested build very
+// nearly doubles its void income, and nothing else moves.
+const VOID_CREDIT_PERK_WEIGHT = 0.5;
+
+function voidCreditMult(run) {
+  const perks = (hasSkill(run, 'prospector1') ? 0.05 : 0)
+    + (hasSkill(run, 'prospector2') ? 0.10 : 0)
+    + 0.15 * draftCount(run, 'd_credits')          // GOLD SCANNER
+    + 0.60 * draftCount(run, 'e_credits')          // MIDAS SCANNER
+    + 0.02 * colTier(run, 'rocks')                 // collection bonus
+    + ((run.ownedPets || []).includes('miner') ? 0.05 : 0)
+    + ((run.ownedPets || []).includes('bomber') ? 0.03 : 0)
+    + (armourCreditMult(run) - 1);                 // GILDED reforge
+  return 1 + perks * VOID_CREDIT_PERK_WEIGHT;
+}
+
+// void payouts are small integers — round UP so a perk is never invisible
+function voidAward(run, base) {
+  return Math.max(1, Math.ceil(base * voidCreditMult(run)));
+}
+
 function luckLevel(run) {
   return (hasSkill(run, 'lucky1') ? 1 : 0) + (hasSkill(run, 'lucky2') ? 1 : 0);
 }
@@ -1578,7 +1611,8 @@ function rollChestDrop(run, boost) {
 function rollChestLoot(run, r) {
   // void-touched runs: a slice of chests pays VOID credits instead
   if ((run.difficulty || 0) >= VOID_EVENT.minDiff && RNG.rand() < 0.10) {
-    return { kind: 'void', amount: 2 + r, text: '+VOID ' + (2 + r), css: '#a85cf0' };
+    const vc = voidAward(run, 2 + r);
+    return { kind: 'void', amount: vc, text: '+VOID ' + vc, css: '#a85cf0' };
   }
   const pick = Math.floor(RNG.rand() * 5);
   if (pick === 0) return { kind: 'heal',    amount: 20 + 8 * r, text: 'HP +' + (20 + 8 * r),       css: '#58d858' };

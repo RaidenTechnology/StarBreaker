@@ -1163,7 +1163,8 @@ class GameScene extends Phaser.Scene {
     }
     if (e.isGuest) {
       // guests pay VOID credits only — regular credits never drop here
-      const vc = Phaser.Math.Between(VOID_CREDIT_DROP[0], VOID_CREDIT_DROP[1]);
+      const vc = voidAward(this.run,
+        Phaser.Math.Between(VOID_CREDIT_DROP[0], VOID_CREDIT_DROP[1]));
       this.run.voidCredits = (this.run.voidCredits || 0) + vc;
       // VOID SPEAR feeds on the Void: every Guest it puts down is a
       // permanent-for-this-life stack of armor and trigger speed
@@ -2297,8 +2298,9 @@ class GameScene extends Phaser.Scene {
     this.dropMats('boss', b.x, b.y);   // bx/by are declared further down
     // THE VOID PATRON pays a VOID credit jackpot on top
     if (b.voidBoss) {
-      this.run.voidCredits = (this.run.voidCredits || 0) + 150;
-      this.popup(this.ship.x, this.ship.y - 60, '+150 VOID', '#a85cf0');
+      const jackpot = voidAward(this.run, 150);
+      this.run.voidCredits = (this.run.voidCredits || 0) + jackpot;
+      this.popup(this.ship.x, this.ship.y - 60, '+' + jackpot + ' VOID', '#a85cf0');
     }
 
     this.bossActive = false;
