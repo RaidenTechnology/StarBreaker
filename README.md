@@ -26,6 +26,16 @@ a WebAudio synth). No build step: open `index.html` behind any static server and
   every 30th, and a final **THE STARBREAKER** fight with an ending cinematic
 - **7 difficulties** (VERY EASY → INFERNAL) entered by ascending through a black
   hole; enemy TTK is anchored to your measured DPS so nothing is a one-shot or a sponge
+- **A layered pilot instead of a ship** — chibi character drawn in code, with
+  helmet / chestplate / greaves / boots rendered as separate rarity-tinted
+  layers, so your gear is visible on the character itself
+- **Armoury [G]:** 4 slots × 7 rarity tiers, a shelf that restocks each floor,
+  upgrades, 8 Hypixel-style reforges (REINFORCED / HEAVY / LIGHT / GIANT /
+  WISE / SPIKED / RENOWNED / PURE), and **void forging** — the only way past
+  UNIQUE, paid in void credits
+- **Doctrines:** at floor 5 you commit to GUNSLINGER, VOID-TOUCHED or
+  ENGINEER. Each opens its half of the skill tree and closes the other two,
+  so two runs no longer converge on the same build
 - **Pets, orbital turrets, and deployable ground turrets** with their own AI and levels
 - **TODAY'S EXPEDITION** — a seeded daily run: one life, one seed, the same
   starting weapon / floor event / sector for everyone that day. Depth is the
@@ -66,9 +76,9 @@ src/sfx.js            WebAudio synth — all audio is code
 src/rng.js            seeded PRNG behind the daily expedition
 src/data/gamedata.js  weapons, rarities, ships, skills, drafts, difficulties
 src/data/meta.js      persistent layer: cores, forge upgrades, records, daily
-src/scenes/           Boot / Menu / Game / Shop / Skill / Pet / Draft /
-                      Sector / Collection / Turret / Settings / Core /
-                      End / Ending
+src/scenes/           Boot / Menu / Game / Shop / Armoury / Skill / Pet /
+                      Draft / Sector / Collection / Turret / Settings /
+                      Spec / Core / End / Ending
 ```
 
 ## Background
