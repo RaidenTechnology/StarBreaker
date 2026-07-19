@@ -124,15 +124,18 @@ const ARMOUR_SLOTS = {
 // Reforges, in the spirit of Hypixel SkyBlock's armour rolls: each one bends
 // the build in a direction rather than just adding a number, and only rolls
 // that make sense for THIS game are in the table (no fishing or mining mods).
+// The KEYS are the save format — a worn piece stores `mod: 'reinforced'` —
+// so only the display names change here. Renaming a key would silently strip
+// the reforge off every piece in every existing save.
 const ARMOUR_REFORGES = {
-  reinforced: { name: 'REINFORCED', def: 1.25,               desc: '+25% defense' },
-  heavy:      { name: 'HEAVY',      def: 1.50, speed: 0.85,  desc: '+50% defense, slower' },
-  light:      { name: 'LIGHT',      def: 0.90, speed: 1.15, rate: 1.10, desc: 'faster move & fire, less defense' },
-  giant:      { name: 'GIANT',      hp: 40,                  desc: '+40 max HP' },
-  wise:       { name: 'WISE',       haste: 0.85,             desc: '-15% ability cooldown' },
-  spiked:     { name: 'SPIKED',     thorns: 0.15,            desc: 'reflects 15% of hits taken' },
-  renowned:   { name: 'RENOWNED',   credits: 1.15,           desc: '+15% credits' },
-  pure:       { name: 'PURE',       def: 1.15, hp: 15, speed: 1.05, desc: '+15% defense, +15 HP, +5% speed' }
+  reinforced: { name: 'ADAMANTINE', def: 1.25,               desc: '+25% defense' },
+  heavy:      { name: 'MONOLITH',   def: 1.50, speed: 0.85,  desc: '+50% defense, slower' },
+  light:      { name: 'SOLARWIND',  def: 0.90, speed: 1.15, rate: 1.10, desc: 'faster move & fire, less defense' },
+  giant:      { name: 'COLOSSUS',   hp: 40,                  desc: '+40 max HP' },
+  wise:       { name: 'ORACLE',     haste: 0.85,             desc: '-15% ability cooldown' },
+  spiked:     { name: 'RETRIBUTION', thorns: 0.15,           desc: 'reflects 15% of hits taken' },
+  renowned:   { name: 'GILDED',     credits: 1.15,           desc: '+15% credits' },
+  pure:       { name: 'PARAGON',    def: 1.15, hp: 15, speed: 1.05, desc: '+15% defense, +15 HP, +5% speed' }
 };
 
 function rollArmourReforge() {
@@ -694,11 +697,13 @@ function bountyPrice(run) {
 
 // ---------- reforge / evolution / mastery ----------
 
+// Weapon (and void armament) reforges. Keys are the save format — see the
+// note on ARMOUR_REFORGES; only the display names are cosmetic.
 const REFORGES = {
-  sharp:   { name: 'SHARP',   dmg: 1.15,             desc: '+15% damage' },
-  rapid:   { name: 'RAPID',   rate: 0.87,            desc: '+15% fire rate' },
-  heavy:   { name: 'HEAVY',   dmg: 1.30, rate: 1.15, desc: '+30% dmg, slower' },
-  vampire: { name: 'VAMPIRE', steal: true,           desc: 'lifesteal on hit' }
+  sharp:   { name: 'HOLLOWPOINT',  dmg: 1.15,             desc: '+15% damage' },
+  rapid:   { name: 'OVERCLOCK',    rate: 0.87,            desc: '+15% fire rate' },
+  heavy:   { name: 'SIEGEBREAKER', dmg: 1.30, rate: 1.15, desc: '+30% dmg, slower' },
+  vampire: { name: 'SANGUINE',     steal: true,           desc: 'lifesteal on hit' }
 };
 
 function reforgePrice(w) {
