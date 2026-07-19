@@ -741,7 +741,8 @@ class GameScene extends Phaser.Scene {
     run.weapons.forEach((w, idx) => {
       if (!multishot && idx !== run.active) return;
       const ws = weaponStats(w);
-      dps += ws.damage * ws.count * (1000 / (ws.fireRate * msRate)) * shipMult * damageMult(run, w.type);
+      dps += ws.damage * ws.count * (1000 / (ws.fireRate * msRate * specRateMult(run)))
+        * shipMult * damageMult(run, w.type);
     });
     return Math.max(10, dps + this.estimateVoidDps());
   }
@@ -993,7 +994,9 @@ class GameScene extends Phaser.Scene {
     if (this.gameOver || this.voidActive || this.bossActive) return;
     if ((this.run.difficulty || 0) < VOID_EVENT.minDiff) return;
     if (this.time.now < this.voidNextAllowed) return;
-    if (RNG.rand() > VOID_EVENT.chance) return;
+    // VOID-TOUCHED doctrine tears rifts twice as often
+    const s = specOf(this.run);
+    if (RNG.rand() > VOID_EVENT.chance * ((s && s.riftMult) || 1)) return;
     this.startVoidRift();
   }
 
@@ -2150,10 +2153,21 @@ class GameScene extends Phaser.Scene {
       });
     }
 
+    // The doctrine choice lands once, on reaching SPEC_FLOOR, and it takes
+    // priority over the sector pick. Opening an overlay PAUSES this scene,
+    // which freezes its clock — so a spec timer queued behind the sector
+    // overlay would simply never fire. It claims the slot for this floor and
+    // the sector prompt waits for the next one.
+    const specDue = !this.run.spec && this.run.level >= SPEC_FLOOR && !this.run.daily;
+
     if (isMegaLevel(this.run.level)) {
       // final-boss floor: the guardian comes IMMEDIATELY — no quota, no sector pick
       this.time.delayedCall(1200, () => {
         if (!this.gameOver && !this.bossActive && !this.bossKilled) this.spawnBoss(false, true);
+      });
+    } else if (specDue) {
+      this.time.delayedCall(400, () => {
+        if (!this.gameOver && !this.run.spec) this.openOverlay('Spec');
       });
     } else if (this.run.level >= 4 && !this.run.daily) {
       // from floor 4 on, the player picks the next sector's risk level
@@ -2199,7 +2213,8 @@ class GameScene extends Phaser.Scene {
     const multishot = hasSkill(this.run, 'multishot');
     const msRate = multishot ? 1 / 0.75 : 1;
     const rateBoost = (1 + 0.10 * draftCount(this.run, 'd_rate'))  // RAPID CYCLER
-      * (1 + 0.05 * skillLevel(this.run, 'atk_speed'));            // ATTACK SPEED skill
+      * (1 + 0.05 * skillLevel(this.run, 'atk_speed'))             // ATTACK SPEED skill
+      / specRateMult(this.run);                                    // GUNSLINGER doctrine
     const hyperBoost = time < this.hyperUntil ? 1 + this.hyperDmg : 1;
     const shipMult = shipStats(this.run).dmgMult * hyperBoost;
     if (!this.lastShots) this.lastShots = [];

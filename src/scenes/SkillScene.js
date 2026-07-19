@@ -14,10 +14,16 @@ const SKILL_STAGES = [
   { name: 'STAGE IV — VOID CIRCUIT',    t0: 13, t1: 15 }
 ];
 
-// a stage is complete once every skill in it is owned (level 1+)
+// A stage is complete once every skill in it that you CAN buy is owned.
+// Nodes closed by a rival doctrine do not count — without this exemption a
+// specialised run could never finish a stage, and stages II-IV would never
+// unlock at all, which would have made the whole doctrine system a dead end.
 function stageComplete(run, i) {
   const st = SKILL_STAGES[i];
-  return SKILLS.every(s => s.tier < st.t0 || s.tier > st.t1 || hasSkill(run, s.id));
+  return SKILLS.every(s =>
+    s.tier < st.t0 || s.tier > st.t1
+    || !specAllows(run, s.id)
+    || hasSkill(run, s.id));
 }
 
 // highest visible stage: each stage opens when ALL previous ones are complete
@@ -197,11 +203,15 @@ class SkillScene extends Phaser.Scene {
       const { x, y, cardH } = this.nodePos(s);
       const state = skillState(this.run, s);
 
+      // a node closed by a rival doctrine is tinted in THAT doctrine's colour,
+      // so the tree shows you what your choice cost rather than greying out
+      const rival = state === 'spec' ? specLockedBy(this.run, s.id) : null;
       const border = state === 'unlocked' ? 0x58d858
-                   : state === 'available' ? 0xf2f2f2 : 0x444444;
+                   : state === 'available' ? 0xf2f2f2
+                   : rival ? rival.color : 0x444444;
       const card = D(this.add.rectangle(x, y, 240, cardH,
         state === 'unlocked' ? 0x102310 : 0x111111)
-        .setStrokeStyle(2, border, state === 'locked' ? 0.5 : 1));
+        .setStrokeStyle(2, border, state === 'available' || state === 'unlocked' ? 1 : 0.5));
       if (state === 'available') {
         card.setInteractive({ useHandCursor: true });
         card.on('pointerdown', () => this.buy(s));
@@ -221,6 +231,14 @@ class SkillScene extends Phaser.Scene {
       if (state === 'unlocked') {
         D(this.add.text(x, y + 20, s.costs ? 'MAX — LV ' + maxLv : 'UNLOCKED', {
           fontFamily: 'monospace', fontSize: '12px', color: '#58d858', fontStyle: 'bold'
+        }).setOrigin(0.5));
+      } else if (state === 'spec') {
+        D(this.add.text(x, y + 16, 'CLOSED BY YOUR DOCTRINE', {
+          fontFamily: 'monospace', fontSize: '10px', color: '#666666'
+        }).setOrigin(0.5));
+        D(this.add.text(x, y + 32, rival ? rival.name + ' path' : '', {
+          fontFamily: 'monospace', fontSize: '11px',
+          color: rival ? rival.css : '#666666', fontStyle: 'bold'
         }).setOrigin(0.5));
       } else {
         const rockOk = this.run.totalBroken >= s.reqBroken;

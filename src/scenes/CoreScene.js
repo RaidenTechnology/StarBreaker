@@ -92,14 +92,17 @@ class CoreScene extends Phaser.Scene {
 
     this.rows.forEach(r => {
       const lv = m.upg[r.u.id] || 0;
-      const maxed = lv >= r.u.costs.length;
-      r.pips.setText('▪'.repeat(lv) + '▫'.repeat(r.u.costs.length - lv));
+      const maxLv = upgradeMaxLevel(r.u);
+      const maxed = lv >= maxLv;
+      // an endless tier has no pip track to fill — show the level instead
+      r.pips.setText(r.u.endless ? 'LV ' + lv + '  ∞'
+        : '▪'.repeat(lv) + '▫'.repeat(maxLv - lv));
       r.effect.setText(lv > 0 ? 'now ' + r.u.step(lv) : 'not installed');
 
       if (maxed) {
         r.buy.setText('MAX').setColor('#555555');
       } else {
-        const cost = r.u.costs[lv];
+        const cost = upgradeCost(r.u, lv);
         const afford = m.cores >= cost;
         r.buy.setText('[ ◈ ' + cost + ' → ' + r.u.step(lv + 1) + ' ]')
              .setColor(afford ? '#5cf0e0' : '#555555');

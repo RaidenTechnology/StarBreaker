@@ -52,8 +52,36 @@ const CORE_UPGRADES = [
     costs: [2, 3, 4, 5],
     step: lv => '+' + (10 * lv) + '%',
     apply: null                       // read live by GameScene.addXp
+  },
+  {
+    // The finite upgrades above total 22 cores — roughly two weeks of dailies,
+    // after which the expedition paid nothing and there was no reason to run
+    // it. This tier never maxes: each level costs one more core than the last,
+    // so cores always have somewhere to go.
+    id: 'deepcore', name: 'DEEP CORE', css: '#5cf0e0',
+    desc: 'compounding: credits, hull and XP together',
+    endless: true,
+    step: lv => '+' + (3 * lv) + '% all',
+    apply: (run, lv) => { run.bonusHp = (run.bonusHp || 0) + 5 * lv; }
   }
 ];
+
+// endless tiers price by level instead of a fixed table
+const DEEPCORE_BASE = 4;
+
+function upgradeCost(u, lv) {
+  if (u.endless) return DEEPCORE_BASE + lv;
+  return u.costs[lv];
+}
+
+function upgradeMaxLevel(u) {
+  return u.endless ? Infinity : u.costs.length;
+}
+
+// DEEP CORE folds into the live multipliers alongside the flat tiers
+function deepCoreMult() {
+  return 1 + 0.03 * metaLevel('deepcore');
+}
 
 function coreUpgrade(id) {
   return CORE_UPGRADES.find(u => u.id === id);
@@ -107,8 +135,8 @@ function buyCoreUpgrade(id) {
   if (!u) return false;
   const m = loadMeta();
   const lv = m.upg[id] || 0;
-  if (lv >= u.costs.length) return false;
-  const cost = u.costs[lv];
+  if (lv >= upgradeMaxLevel(u)) return false;
+  const cost = upgradeCost(u, lv);
   if (m.cores < cost) return false;
   m.cores -= cost;
   m.upg[id] = lv + 1;
@@ -123,12 +151,12 @@ function buyCoreUpgrade(id) {
 
 function creditGain(run, n) {
   if (run && run.daily) return Math.round(n);
-  return Math.round(n * (1 + 0.06 * metaLevel('refinery')));
+  return Math.round(n * (1 + 0.06 * metaLevel('refinery')) * deepCoreMult());
 }
 
 function xpGain(run, n) {
   if (run && run.daily) return n;
-  return n * (1 + 0.10 * metaLevel('telemetry'));
+  return n * (1 + 0.10 * metaLevel('telemetry')) * deepCoreMult();
 }
 
 // stamp a fresh run with everything the forge has bought

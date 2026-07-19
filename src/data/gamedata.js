@@ -104,6 +104,83 @@ const SKILLS = [
   { id: 'vw_meteor',     tier: 15, col: 0,  name: 'METEOR ATTUNEMENT', desc: '+15% ASTRONOMIC dmg / lv',  reqBroken: 1800, costs: [700000, 1600000, 3500000], reqVoid: 'meteor' }
 ];
 
+// ---------- specializations ----------
+// Every bonus in this game stacks additively, so the optimal play was always
+// "take everything" and two runs looked identical by floor 20. A doctrine is
+// chosen once per run at floor 5 and LOCKS the other two: it grants a
+// standing bonus and opens its own half of the tree while closing theirs.
+// Nothing in the existing tree was rewritten — this is a gate on top of it.
+const SPEC_FLOOR = 5;            // the choice is offered on reaching this floor
+
+const SPECS = {
+  gunslinger: {
+    name: 'GUNSLINGER', css: '#e3242b', color: 0xe3242b,
+    desc: '+25% weapon damage · +15% fire rate',
+    detail: 'guns and nothing else — the tree\'s damage line opens,\nvoid attunements and turret mastery close',
+    dmg: 0.25, rate: 0.85,
+    owns: ['weapon_damage', 'damage_core', 'overdrive', 'multishot', 'atk_speed',
+           'explosive', 'poison', 'homing', 'bullet_size', 'executioner']
+  },
+  voidtouched: {
+    name: 'VOID-TOUCHED', css: '#a85cf0', color: 0xa85cf0,
+    desc: '+40% void weapon damage · rifts tear twice as often',
+    detail: 'the Void answers — attunements open,\nthe gun tree and turret mastery close',
+    voidDmg: 0.40, riftMult: 2,
+    owns: ['vw_spear', 'vw_light', 'vw_meteor', 'ability_power', 'ability_haste',
+           'phase_core', 'hyper', 'shockwave', 'orbital']
+  },
+  engineer: {
+    name: 'ENGINEER', css: '#4a9df8', color: 0x4a9df8,
+    desc: '+50% turret, pet & deployable effect · +20 max HP per hull tier',
+    detail: 'let the machines fight — turret mastery opens,\nthe gun tree and attunements close',
+    turret: 0.50, hullPerTier: 20,
+    owns: ['turrettech', 'turret_amp', 'armor', 'vitality', 'regen_core',
+           'hulltech', 'engineer', 'vs_rock', 'vs_pirate', 'vs_boss']
+  }
+};
+
+function specOf(run) {
+  return run.spec ? SPECS[run.spec] : null;
+}
+
+// a skill is buyable only if no doctrine claims it, or YOURS claims it
+function specAllows(run, skillId) {
+  if (!run.spec) return true;                     // undecided: everything open
+  const mine = SPECS[run.spec];
+  if (mine.owns.includes(skillId)) return true;
+  const claimedByOther = Object.keys(SPECS)
+    .some(k => k !== run.spec && SPECS[k].owns.includes(skillId));
+  return !claimedByOther;                         // unclaimed nodes stay open
+}
+
+// which doctrine locked a node (for the skill tree's "LOCKED BY" label)
+function specLockedBy(run, skillId) {
+  if (!run.spec) return null;
+  const owner = Object.keys(SPECS)
+    .find(k => k !== run.spec && SPECS[k].owns.includes(skillId));
+  return owner ? SPECS[owner] : null;
+}
+
+function specDmgMult(run) {
+  const s = specOf(run);
+  return 1 + ((s && s.dmg) || 0);
+}
+
+function specRateMult(run) {
+  const s = specOf(run);
+  return (s && s.rate) || 1;
+}
+
+function specVoidMult(run) {
+  const s = specOf(run);
+  return 1 + ((s && s.voidDmg) || 0);
+}
+
+function specTurretMult(run) {
+  const s = specOf(run);
+  return 1 + ((s && s.turret) || 0);
+}
+
 // EXECUTIONER — instant-kill threshold (fraction of max HP) per skill level
 const EXECUTE_PCT = [0.05, 0.10, 0.20];
 
@@ -118,7 +195,8 @@ function targetMult(run, kind) {
 
 // combined deployable-turret effect multiplier (skill + draft card)
 function turretAmp(run) {
-  return 1 + 0.25 * skillLevel(run, 'turret_amp') + 0.30 * draftCount(run, 'd_turret');
+  return (1 + 0.25 * skillLevel(run, 'turret_amp') + 0.30 * draftCount(run, 'd_turret'))
+    * specTurretMult(run);                                  // ENGINEER doctrine
 }
 
 // active-skill tuning (per skill level 1..3)
@@ -414,6 +492,7 @@ function baseRun() {
     voidMod: null,             // reforge on the equipped void weapon
     spearStacks: 0,            // VOID SPEAR: Guests slain this life
     tempDef: 0,                // transient defense from void abilities
+    spec: null,                // doctrine, chosen once at floor 5
     hp: 100,
     difficulty: 0,             // ascension tier (VERY EASY → … → NIGHTMARE+)
     shipTier: 0,               // rarity tier of the hull
@@ -784,7 +863,8 @@ function voidWpnDmg(run, key) {
   return (s.base + s.perLv * lv) * damageMult(run) * shipStats(run).dmgMult
     * (1 + 0.15 * skillLevel(run, 'vw_' + key))     // attunement skill nodes
     * voidAscendDmgMult(run)                        // per-floor ascendancy
-    * ((mod && mod.dmg) || 1);                      // reforge
+    * ((mod && mod.dmg) || 1)                       // reforge
+    * specVoidMult(run);                            // VOID-TOUCHED doctrine
 }
 
 const VOID_DRAGON_PRICE = 120;                   // pet, VOID credits
@@ -916,6 +996,7 @@ function damageMult(run, weaponType) {
     m += 0.02 * masteryLevel(run, weaponType);              // usage mastery
   }
   m *= 1 + (run.dmgBonus || 0);
+  m *= specDmgMult(run);                                    // GUNSLINGER doctrine
   if (run.turret) m *= 1 + (TURRETS[run.turret - 1].dmg || 0);
   return m;
 }
@@ -1003,6 +1084,8 @@ function rollChestLoot(run, r) {
 
 function skillState(run, s) {
   if (skillLevel(run, s.id) >= skillMaxLevel(s)) return 'unlocked';
+  // a rival doctrine owns this node — closed for the rest of the run
+  if (!specAllows(run, s.id)) return 'spec';
   if (s.req && !hasSkill(run, s.req)) return 'locked';
   // void weapon attunements stay locked until the weapon itself is owned
   if (s.reqVoid && !voidWpnLevel(run, s.reqVoid)) return 'locked';
@@ -1036,6 +1119,7 @@ function shipStats(run, tierOverride, typeOverride) {
     css: r.css,
     level: lv,
     maxHp: Math.round(Math.max(20, 100 + 20 * tier + t.hpBonus + 10 * (lv - 1)
+      + ((specOf(run) || {}).hullPerTier || 0) * tier          // ENGINEER doctrine
       + (hasSkill(run, 'hulltech') ? 20 : 0)
       + (run.bonusHp || 0)
       + (run.turret ? (TURRETS[run.turret - 1].hp || 0) : 0)
