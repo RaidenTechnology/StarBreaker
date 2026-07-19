@@ -1036,7 +1036,7 @@ const DRAFTS = [
   // adding a percentage to it.
   { id: 'p_meteor', premium: true, reqVoid: 'meteor', max: 1,
     name: 'ASTRONOMIC JUDGEMENT',
-    desc: 'PREMIUM · every meteor also calls an ORBITAL STRIKE · each strike kill: +5% defense for 5s' },
+    desc: 'PREMIUM · heals 300 per foe the rock lands on · calls an ORBITAL STRIKE · +5% defense per strike kill' },
   { id: 'p_spear', premium: true, reqVoid: 'spear', max: 1,
     name: 'SOVEREIGN OF STILLNESS',
     desc: 'PREMIUM · every 15s time STOPS for 5s · when it breaks: +50% defense briefly' },
@@ -1051,6 +1051,7 @@ const PREMIUM_CHANCE = 0.18;
 // ---------- premium card tuning ----------
 const P_METEOR_DEF = 5;        // % defense per orbital-strike kill
 const P_METEOR_DEF_MS = 5000;
+const P_METEOR_HEAL = 300;     // hull healed per body the rock lands on
 const P_SPEAR_EVERY = 15000;   // time stop cadence
 const P_SPEAR_FREEZE = 5000;   // how long the world holds still
 const P_SPEAR_DEF = 50;        // % defense granted when the stop breaks

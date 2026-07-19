@@ -1420,18 +1420,24 @@ class GameScene extends Phaser.Scene {
     }
   }
 
-  // STORM CROWN: a flat heal per enemy caught in the sweep, paid on the spot.
-  // It used to be a per-second trickle keyed to the shocked set, which made it
-  // invisible in the moment and worth nothing to a build that kills what it
-  // touches. Now three enemies in the cone is three times the heal, right now.
-  stormCrownHeal(count) {
-    if (!premiumActive(this.run, 'p_light') || !count) return;
+  // Shared payout for the premium void capstones: a flat heal per body the
+  // strike caught, paid on the spot. Both used to be (or would have been)
+  // trickles keyed to survivors, which are invisible in the moment and worth
+  // nothing to the build most likely to be carrying them — the one that kills
+  // what it touches. Counting bodies makes the reward scale with the play you
+  // actually made: land the strike on three, get three times the heal.
+  premiumHeal(cardId, count, perFoe, tint) {
+    if (!premiumActive(this.run, cardId) || !count) return;
     const max = shipStats(this.run).maxHp;
     if (this.run.hp >= max) return;
-    const amount = P_LIGHT_REGEN * count;
+    const amount = perFoe * count;
     this.run.hp = Math.min(max, this.run.hp + amount);
-    this.popup(this.ship.x, this.ship.y - 40, '+' + fmtCr(amount), '#fff0a0');
+    this.popup(this.ship.x, this.ship.y - 40, '+' + fmtCr(amount), tint || '#fff0a0');
     this.updateHud();
+  }
+
+  stormCrownHeal(count) {
+    this.premiumHeal('p_light', count, P_LIGHT_REGEN, '#fff0a0');
   }
 
   // shared lifesteal for void armaments (cone sweeps and meteor strikes)
@@ -1605,8 +1611,12 @@ class GameScene extends Phaser.Scene {
       });
       if (struck) this.voidVampHeal(dmg, struck);
       // ASTRONOMIC JUDGEMENT: the impact site also takes an orbital strike,
-      // and every kill that strike lands hardens the hull for a few seconds
+      // every kill that strike lands hardens the hull for a few seconds, and
+      // the rock itself pays a flat heal for each body it landed on — the
+      // same per-body rule STORM CROWN uses, which rewards aiming the strike
+      // into a crowd rather than dropping it on a straggler.
       if (premiumActive(this.run, 'p_meteor')) {
+        this.premiumHeal('p_meteor', struck, P_METEOR_HEAL, '#ff8830');
         this.castOrbital(x, y, true);
       }
       Sfx.explode();
