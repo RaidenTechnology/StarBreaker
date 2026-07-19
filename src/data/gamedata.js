@@ -79,6 +79,10 @@ const SKILLS = [
   { id: 'shockwave',     tier: 10, col: -1, name: 'SHOCKWAVE',      desc: '[Q] blast + knockback all',   reqBroken: 1000, costs: [30000, 70000, 140000], req: 'vitality' },
   { id: 'turret_amp',    tier: 10, col: 0,  name: 'TURRET MATRIX',  desc: 'deployables +25% effect / lv', reqBroken: 1050, costs: [25000, 60000, 120000], req: 'turrettech' },
   { id: 'orbital',       tier: 10, col: 1,  name: 'ORBITAL STRIKE', desc: '[F] laser blast at cursor',   reqBroken: 1100, costs: [50000, 100000, 200000], req: 'regen_core' },
+  // Armour rarity ladder — one three-level node rather than three separate
+  // ones, because the tree only has three columns and tier 12 had a single
+  // free slot. Levels 1/2/3 unlock LEGENDARY / MYTHIC / UNIQUE plate.
+  { id: 'armour_tier',   tier: 12, col: -1, name: 'PLATE FORGING',   desc: 'unlocks LEGENDARY→MYTHIC→UNIQUE armour', reqBroken: 1300, costs: [40000, 90000, 180000] },
   // tier 11 — target-type damage specializations
   { id: 'vs_rock',       tier: 11, col: -1, name: 'METEOR BANE',    desc: '+20% dmg to asteroids / lv',  reqBroken: 1150, costs: [20000, 50000, 120000], req: 'shockwave' },
   { id: 'vs_boss',       tier: 11, col: 0,  name: 'GIANT SLAYER',   desc: '+20% dmg to bosses / lv',     reqBroken: 1200, costs: [30000, 75000, 180000], req: 'turret_amp' },
@@ -117,8 +121,88 @@ const ARMOUR_SLOTS = {
   boots: { name: 'BOOTS',     def: 2 }
 };
 
+// Reforges, in the spirit of Hypixel SkyBlock's armour rolls: each one bends
+// the build in a direction rather than just adding a number, and only rolls
+// that make sense for THIS game are in the table (no fishing or mining mods).
+const ARMOUR_REFORGES = {
+  reinforced: { name: 'REINFORCED', def: 1.25,               desc: '+25% defense' },
+  heavy:      { name: 'HEAVY',      def: 1.50, speed: 0.85,  desc: '+50% defense, slower' },
+  light:      { name: 'LIGHT',      def: 0.90, speed: 1.15, rate: 1.10, desc: 'faster move & fire, less defense' },
+  giant:      { name: 'GIANT',      hp: 40,                  desc: '+40 max HP' },
+  wise:       { name: 'WISE',       haste: 0.85,             desc: '-15% ability cooldown' },
+  spiked:     { name: 'SPIKED',     thorns: 0.15,            desc: 'reflects 15% of hits taken' },
+  renowned:   { name: 'RENOWNED',   credits: 1.15,           desc: '+15% credits' },
+  pure:       { name: 'PURE',       def: 1.15, hp: 15, speed: 1.05, desc: '+15% defense, +15 HP, +5% speed' }
+};
+
+function rollArmourReforge() {
+  return RNG.pick(Object.keys(ARMOUR_REFORGES));
+}
+
+// Armour rarity ceiling — its own ladder, unlocked in STAGE III of the tree
+// so armour progression is a deliberate investment and not a freebie riding
+// on the weapon unlocks.
+function maxArmourRarity(run) {
+  return 3 + Math.min(3, skillLevel(run, 'armour_tier'));
+}
+
 function equippedPiece(run, slot) {
   return (run.armour || {})[slot] || null;
+}
+
+// aggregate one reforge field across every worn piece
+function armourStat(run, field, mode) {
+  return PILOT_SLOTS.reduce((acc, slot) => {
+    const p = equippedPiece(run, slot);
+    const r = p && p.mod ? ARMOUR_REFORGES[p.mod] : null;
+    // `r && r[field]` yields NULL (not undefined) on an empty slot, which slid
+    // past an `=== undefined` guard and multiplied the running total by null.
+    // That zeroed ship speed, credit gain and ability haste for every player
+    // wearing no reforged armour — i.e. everyone. Check the field explicitly.
+    const v = (r && r[field] !== undefined) ? r[field] : null;
+    if (v === null) return acc;
+    return mode === 'add' ? acc + v : acc * v;
+  }, mode === 'add' ? 0 : 1);
+}
+
+function armourPrice(slot, rarity) {
+  return Math.round(400 * ARMOUR_SLOTS[slot].def * Math.pow(RARITIES[rarity].mult, 2.1));
+}
+
+function armourUpgradePrice(piece, run) {
+  const base = 250 * ARMOUR_SLOTS[piece.slot || 'chest'].def
+    * Math.pow(RARITIES[piece.rarity].mult, 1.8) * Math.pow(1.35, (piece.level || 1) - 1);
+  return Math.round(base * (hasSkill(run, 'engineer') ? 0.85 : 1));
+}
+
+function armourReforgePrice(piece) {
+  return Math.round(1500 * Math.pow(RARITIES[piece.rarity].mult, 1.6));
+}
+
+function rollArmourOffers(n, run) {
+  const cap = maxArmourRarity(run);
+  return Array.from({ length: n }, () => {
+    const slot = RNG.pick(PILOT_SLOTS);
+    // weighted like weapons, clipped to the armour ceiling
+    const weights = RARITIES.map((r, i) => (i > cap ? 0 : r.weight));
+    const total = weights.reduce((s, w) => s + w, 0);
+    let roll = RNG.rand() * total, rarity = 0;
+    for (let i = 0; i < weights.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) { rarity = i; break; }
+    }
+    return { slot, rarity, level: 1, mod: null, price: armourPrice(slot, rarity), sold: false };
+  });
+}
+
+// ---------- void armour ----------
+// Not sold: FORGED. A UNIQUE piece is fed void credits to transcend, which
+// makes the void economy the only route past the top of the normal ladder.
+const VOID_ARMOUR_PRICE = 60;          // void credits per piece
+const VOID_ARMOUR_DEF = 2.0;           // defense multiplier once voided
+
+function canVoidForge(piece) {
+  return !!piece && piece.rarity === RARITIES.length - 1 && !piece.void;
 }
 
 // Defense from worn armour: the slot's base weight scaled by rarity, so a
@@ -128,10 +212,21 @@ function armourDefense(run) {
   return PILOT_SLOTS.reduce((sum, slot) => {
     const p = equippedPiece(run, slot);
     if (!p) return sum;
+    const mod = p.mod ? ARMOUR_REFORGES[p.mod] : null;
     const base = ARMOUR_SLOTS[slot].def;
-    return sum + base * RARITIES[p.rarity].mult * (1 + 0.08 * ((p.level || 1) - 1));
+    return sum + base * RARITIES[p.rarity].mult * (1 + 0.08 * ((p.level || 1) - 1))
+      * ((mod && mod.def) || 1)
+      * (p.void ? VOID_ARMOUR_DEF : 1);
   }, 0);
 }
+
+// reforge side-effects, read live by the systems they touch
+function armourHpBonus(run)     { return armourStat(run, 'hp', 'add'); }
+function armourSpeedMult(run)   { return armourStat(run, 'speed', 'mul'); }
+function armourRateMult(run)    { return armourStat(run, 'rate', 'mul'); }
+function armourHasteMult(run)   { return armourStat(run, 'haste', 'mul'); }
+function armourCreditMult(run)  { return armourStat(run, 'credits', 'mul'); }
+function armourThorns(run)      { return armourStat(run, 'thorns', 'add'); }
 
 // ---------- specializations ----------
 // Every bonus in this game stacks additively, so the optimal play was always
@@ -988,6 +1083,7 @@ function creditMult(run) {
   m += 0.02 * colTier(run, 'rocks');                        // collection bonus
   m += 0.15 * draftCount(run, 'd_credits');                 // in-run draft
   m += 0.60 * draftCount(run, 'e_credits');                 // MIDAS SCANNER
+  m *= armourCreditMult(run);                               // RENOWNED reforge
   m *= SECTORS[run.sector || 'safe'].reward;                // sector risk multiplier
   m *= diffStats(run.difficulty || 0).reward;               // ascension multiplier
   if (run.floorEvent === 'goldrush') m *= 2;
@@ -1126,7 +1222,8 @@ function skillState(run, s) {
 
 // ABILITY HASTE / POWER — cooldown and damage scaling for Q/F/SPACE actives
 function abilityHaste(run) {
-  return Math.max(0.6, 1 - 0.08 * skillLevel(run, 'ability_haste'));
+  return Math.max(0.5, (1 - 0.08 * skillLevel(run, 'ability_haste'))
+    * armourHasteMult(run));                       // WISE reforge
 }
 
 function abilityPower(run) {
@@ -1153,6 +1250,7 @@ function shipStats(run, tierOverride, typeOverride) {
       + ((specOf(run) || {}).hullPerTier || 0) * tier          // ENGINEER doctrine
       + (hasSkill(run, 'hulltech') ? 20 : 0)
       + (run.bonusHp || 0)
+      + armourHpBonus(run)                                  // GIANT / PURE reforges
       + (run.turret ? (TURRETS[run.turret - 1].hp || 0) : 0)
       + ((run.ownedPets || []).includes('repair') ? 10 : 0)   // pet passives
       + ((run.ownedPets || []).includes('guard') ? 5 : 0)
@@ -1162,6 +1260,7 @@ function shipStats(run, tierOverride, typeOverride) {
       * (1 + voidWeaponHpBonus(run))),                        // void weapon passive
     dmgMult: (1 + 0.15 * tier) * t.dmgMult * (1 + 0.05 * (lv - 1)),
     speed: (260 + 12 * tier + t.speedBonus) * (1 + 0.10 * draftCount(run, 'd_speed'))
+      * armourSpeedMult(run)                       // HEAVY / LIGHT / PURE reforges
   };
 }
 

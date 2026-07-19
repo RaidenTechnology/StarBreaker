@@ -13,6 +13,7 @@ class GameScene extends Phaser.Scene {
       const saved = !data.fresh ? loadRun() : null;
       this.registry.set('run', saved || newRun());
       this.registry.set('shopOffers', null);
+      this.registry.set('armourOffers', null);
     } else {
       // relaunch after a wreck: hull repaired, weapons & level kept
       const run = this.registry.get('run');
@@ -179,6 +180,7 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-P', () => this.togglePause());
     this.input.keyboard.on('keydown-SPACE', () => this.activateHyper());
     this.input.keyboard.on('keydown-Y', () => this.openOverlay('Turrets'));
+    this.input.keyboard.on('keydown-G', () => this.openOverlay('Armoury'));
     this.input.keyboard.on('keydown-Q', () => this.castShockwave());
     this.input.keyboard.on('keydown-F', () => this.castOrbital());
     this.input.keyboard.on('keydown-V', () => this.openOverlay('VoidShop'));
@@ -2052,6 +2054,12 @@ class GameScene extends Phaser.Scene {
 
     this.run.hp -= dmg;
     this.popup(this.ship.x, this.ship.y - 30, '-' + dmg, '#e3242b');
+    // SPIKED reforge: the hit comes back at whatever landed it
+    const thorns = armourThorns(this.run);
+    if (thorns > 0 && obj && obj.active && this.enemies.contains(obj)) {
+      this.damageEnemy(obj, dmg * thorns);
+      this.popup(obj.x, obj.y - 20, 'THORNS', '#f5c542');
+    }
     this.invulnUntil = this.time.now + 1400;
     this.quake(150, 0.006);
     Sfx.hit();
@@ -2147,6 +2155,7 @@ class GameScene extends Phaser.Scene {
     this.run.deepestFloor = Math.max(this.run.deepestFloor || 1, this.run.level);
     this.bossKilled = false;   // next boss floor gets its own guardian
     this.lastStandUsed = false;   // LAST STAND refreshes with the floor
+    this.registry.set('armourOffers', null);   // the armoury restocks
     this.run.hp = Math.min(shipStats(this.run).maxHp, this.run.hp + 15);
     Sfx.levelup();
     this.seedFloor();
@@ -2259,6 +2268,7 @@ class GameScene extends Phaser.Scene {
     const msRate = multishot ? 1 / 0.75 : 1;
     const rateBoost = (1 + 0.10 * draftCount(this.run, 'd_rate'))  // RAPID CYCLER
       * (1 + 0.05 * skillLevel(this.run, 'atk_speed'))             // ATTACK SPEED skill
+      * armourRateMult(this.run)                                   // LIGHT reforge
       / specRateMult(this.run);                                    // GUNSLINGER doctrine
     const hyperBoost = time < this.hyperUntil ? 1 + this.hyperDmg : 1;
     const shipMult = shipStats(this.run).dmgMult * hyperBoost;

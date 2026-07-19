@@ -59,7 +59,7 @@ const config = {
   },
   scene: [BootScene, MenuScene, GameScene, ShopScene, SkillScene, PetScene,
           DraftScene, SectorScene, CollectionScene, TurretScene, VoidShopScene,
-          SettingsScene, SpecScene, CoreScene, EndScene, EndingScene]
+          SettingsScene, ArmourScene, SpecScene, CoreScene, EndScene, EndingScene]
 };
 
 const game = new Phaser.Game(config);
@@ -95,7 +95,7 @@ document.addEventListener('fullscreenchange', () => {
   // before we see the key. Honor the player's intent anyway: close whatever
   // overlay is open, then pause combat so the resize can't kill them.
   if (!document.fullscreenElement) {
-    ['Shop', 'Skills', 'Pets', 'Turrets', 'Collections', 'Settings'].forEach(k => {
+    ['Shop', 'Skills', 'Pets', 'Turrets', 'Collections', 'Settings', 'Armoury'].forEach(k => {
       const s = game.scene.getScene(k);
       if (s && s.scene.isActive() && s.close) s.close();
     });

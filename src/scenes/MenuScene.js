@@ -153,7 +153,7 @@ class MenuScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '13px', color: '#888888'
     }).setOrigin(0.5);
 
-    this.add.text(cx, this.scale.height - 24, 'WASD move · mouse aim + shoot · 1/2/3 weapons · B shop · T skills · O options · ESC pause', {
+    this.add.text(cx, this.scale.height - 24, 'WASD move · mouse aim · 1/2/3 weapons · B shop · G armoury · T skills · O options · ESC pause', {
       fontFamily: 'monospace', fontSize: '13px', color: '#555555'
     }).setOrigin(0.5);
   }
