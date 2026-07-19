@@ -539,6 +539,22 @@ function anchoredBossHp(rawHp, mine, run, minSecs, maxSecs, capped) {
   return Math.max(1, Math.round(hp));
 }
 
+// ---------- anti-idle bombardment ----------
+// A void loadout, the turret and the pet all fire themselves, so a parked ship
+// was a fully automated gun platform: floor 29 could be cleared without
+// touching the keyboard. Standing still now draws fire. The strikes land ON
+// the ship and are telegraphed, so simply moving dodges every one of them —
+// which is the whole point. It costs an attentive player nothing and makes
+// leaving the keyboard fatal.
+const AFK_GRACE_MS = 10000;      // free idle time before the sky opens
+const AFK_STRIKE_FIRST = 1600;   // gap between the first strikes
+const AFK_STRIKE_MIN = 500;      // gap it tightens to
+const AFK_STRIKE_RAMP = 0.88;    // each strike shortens the next by this much
+const AFK_STRIKE_TELEGRAPH = 650;
+const AFK_STRIKE_PCT = 0.10;     // share of max hull per hit, grows with each
+const AFK_STRIKE_GROWTH = 0.35;  // extra share added per strike landed
+const AFK_STRIKE_RADIUS = 70;
+
 const ORBITAL_CD = 90000;
 // most orbital impact marks allowed on screen at once (JUDGEMENT fires one
 // per meteor, so without a ceiling they stack until the playfield is unreadable)

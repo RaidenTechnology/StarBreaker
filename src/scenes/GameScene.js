@@ -236,6 +236,10 @@ class GameScene extends Phaser.Scene {
     this.events.off('resume');
     this.events.on('resume', () => {
       this.run = this.registry.get('run');
+      // The scene clock is frozen while an overlay is up, but a long shop trip
+      // would still leave a stale idle timestamp — without this you would walk
+      // out of the Armoury straight into a bombardment you had no warning of.
+      this.wakeFromIdle(this.time.now);
       // clear any touch state the overlay interrupted mid-gesture — a stuck
       // joystick or armed targeting would eat the first tap after the menu
       if (window.IS_TOUCH) this.releaseJoystick();
@@ -1420,6 +1424,87 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // ---------- anti-idle bombardment ----------
+
+  // Any sign of a human: movement keys, the joystick, a held pointer, or the
+  // mouse being moved at all. Checked centrally each frame rather than hooked
+  // onto individual handlers, so no input path can be forgotten and silently
+  // let someone idle through it.
+  noteActivity(time, moving) {
+    const p = this.input.activePointer;
+    const moved = this.lastPtr
+      && (Math.abs(p.x - this.lastPtr.x) > 2 || Math.abs(p.y - this.lastPtr.y) > 2);
+    this.lastPtr = { x: p.x, y: p.y };
+    if (moving || p.isDown || moved || this.joyPointer) this.wakeFromIdle(time);
+    if (this.lastInputAt === undefined) this.lastInputAt = time;
+  }
+
+  wakeFromIdle(time) {
+    this.lastInputAt = time;
+    this.afkStrikes = 0;
+    this.nextAfkStrike = 0;
+    if (this.afkBanner) { this.afkBanner.destroy(); this.afkBanner = null; }
+  }
+
+  updateIdleBombardment(time) {
+    if (this.gameOver || this.paused || this.ascending) return;
+    const idleFor = time - (this.lastInputAt || time);
+    if (idleFor < AFK_GRACE_MS) return;
+
+    if (!this.afkBanner) {
+      this.afkBanner = this.add.text(this.scale.width / 2, 62,
+        'IDLE — ORBITAL BOMBARDMENT', {
+          fontFamily: 'monospace', fontSize: '20px', color: '#e3242b', fontStyle: 'bold'
+        }).setOrigin(0.5).setDepth(30);
+      this.tweens.add({ targets: this.afkBanner, alpha: 0.35,
+        duration: 500, yoyo: true, repeat: -1 });
+    }
+
+    if (time < (this.nextAfkStrike || 0)) return;
+    const n = this.afkStrikes || 0;
+    this.nextAfkStrike = time +
+      Math.max(AFK_STRIKE_MIN, AFK_STRIKE_FIRST * Math.pow(AFK_STRIKE_RAMP, n));
+    this.afkStrikes = n + 1;
+    this.afkStrike(n);
+  }
+
+  // One telegraphed strike aimed at where the ship is standing. The mark does
+  // NOT follow the ship — it commits to a spot, so walking out of it is always
+  // a valid answer and an alert player never takes a point of this.
+  afkStrike(index) {
+    const x = this.ship.x, y = this.ship.y;
+    const r = AFK_STRIKE_RADIUS;
+    const zone = this.add.circle(x, y, r, 0xe3242b, 0.14)
+      .setStrokeStyle(2, 0xe3242b, 0.9).setDepth(3);
+    this.tweens.add({ targets: zone, alpha: { from: 0.35, to: 1 },
+      duration: AFK_STRIKE_TELEGRAPH / 3, yoyo: true, repeat: 1 });
+
+    this.time.delayedCall(AFK_STRIKE_TELEGRAPH, () => {
+      zone.destroy();
+      if (this.gameOver) return;
+      const beam = this.add.rectangle(x, y / 2, 22, y, 0xe3242b, 0.8).setDepth(15);
+      this.tweens.add({ targets: beam, alpha: 0, duration: 300 });
+      this.time.delayedCall(340, () => beam.destroy());
+      this.explode(x, y, 26, [0xe3242b, 0xff8830, 0xf2f2f2]);
+      this.quake(200, 0.008);
+      Sfx.explode();
+
+      if (Phaser.Math.Distance.Between(x, y, this.ship.x, this.ship.y) > r) return;
+      // Deliberately ignores invulnerability, the respawn guard and dodge.
+      // Every one of those exists to soften COMBAT, and this is not combat —
+      // it is the game asking whether anyone is still there. Anything that
+      // could absorb it would just become a way to idle through it again.
+      const maxHp = shipStats(this.run).maxHp;
+      const share = AFK_STRIKE_PCT * (1 + AFK_STRIKE_GROWTH * index);
+      const dmg = Math.max(1, Math.round(maxHp * share));
+      this.run.hp -= dmg;
+      this.popup(this.ship.x, this.ship.y - 30, '-' + dmg, '#e3242b');
+      this.cameras.main.flash(120, 160, 20, 20);
+      this.updateHud();
+      if (this.run.hp <= 0) this.wreck();
+    });
+  }
+
   // Shared payout for the premium void capstones: a flat heal per body the
   // strike caught, paid on the spot. Both used to be (or would have been)
   // trickles keyed to survivors, which are invisible in the moment and worth
@@ -2215,7 +2300,15 @@ class GameScene extends Phaser.Scene {
       return;
     }
 
-    if (this.run.hp <= 0) {
+    if (this.run.hp <= 0) this.wreck();
+  }
+
+  // The end of a life. Extracted from crash() so damage that is deliberately
+  // NOT combat — the idle bombardment — can end a run through exactly the same
+  // path, rather than a second copy of it drifting out of sync.
+  wreck() {
+    if (this.gameOver) return;
+    {
       this.gameOver = true;
       this.explode(this.ship.x, this.ship.y, 40, [0xe3242b, 0xf2f2f2, 0xff8830]);
       this.ship.setVisible(false);
@@ -3077,6 +3170,12 @@ class GameScene extends Phaser.Scene {
         this.joyBase.x + (d ? (dx / d) * k : 0),
         this.joyBase.y + (d ? (dy / d) * k : 0));
     }
+    // Idle tracking happens BEFORE the snare zeroes movement: a player held by
+    // a VOID WARRIOR trap is still very much at the keyboard, and bombarding
+    // them for a root they cannot break would be punishing the wrong thing.
+    this.noteActivity(time, moving);
+    this.updateIdleBombardment(time);
+
     // VOID WARRIOR snare: engines dead, guns hot
     if (time < this.rootedUntil) { mvx = 0; mvy = 0; moving = false; }
     this.ship.setVelocity(mvx * speed, mvy * speed);
