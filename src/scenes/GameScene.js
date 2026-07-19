@@ -1395,15 +1395,43 @@ class GameScene extends Phaser.Scene {
       return Math.abs(da) <= arc / 2 + halfWidth;
     };
     this.asteroids.getChildren().slice().forEach(a => { if (inside(a)) this.damageAsteroid(a, dmg); });
+    // `struck` counts EVERYTHING the cone touched; `hit` is only the survivors.
+    // They have to be separate: survivors carry the shock charge (a corpse
+    // cannot stay shocked), but the payouts below must count the kills too.
+    // Keying everything off survivors meant a sweep strong enough to one-shot
+    // its targets paid nothing at all — STORM CROWN healed exactly when your
+    // damage was too weak to kill, which is backwards.
+    let struck = 0;
     const hit = [];
     this.enemies.getChildren().slice().forEach(e => {
-      if (inside(e)) { this.damageEnemy(e, dmg); if (e.active) hit.push(e); }
+      if (!inside(e)) return;
+      struck++;
+      this.damageEnemy(e, dmg);
+      if (e.active) hit.push(e);
     });
     // VAMPIRE reforge on a void weapon: the sweep drinks from what it cuts.
     // Capped per cast so a 360° evolved sweep through a rift can't full-heal.
-    if (hit.length) this.voidVampHeal(dmg, hit.length);
-    // LIGHT WANDERER bonds everything it touches with chain lightning
-    if (chain && hit.length) this.chainLightning(hit);
+    if (struck) this.voidVampHeal(dmg, struck);
+    // LIGHT WANDERER bonds the survivors with chain lightning, and STORM CROWN
+    // pays out for every body the cone caught
+    if (chain) {
+      if (hit.length) this.chainLightning(hit);
+      if (struck) this.stormCrownHeal(struck);
+    }
+  }
+
+  // STORM CROWN: a flat heal per enemy caught in the sweep, paid on the spot.
+  // It used to be a per-second trickle keyed to the shocked set, which made it
+  // invisible in the moment and worth nothing to a build that kills what it
+  // touches. Now three enemies in the cone is three times the heal, right now.
+  stormCrownHeal(count) {
+    if (!premiumActive(this.run, 'p_light') || !count) return;
+    const max = shipStats(this.run).maxHp;
+    if (this.run.hp >= max) return;
+    const amount = P_LIGHT_REGEN * count;
+    this.run.hp = Math.min(max, this.run.hp + amount);
+    this.popup(this.ship.x, this.ship.y - 40, '+' + fmtCr(amount), '#fff0a0');
+    this.updateHud();
   }
 
   // shared lifesteal for void armaments (cone sweeps and meteor strikes)
@@ -3415,15 +3443,8 @@ class GameScene extends Phaser.Scene {
         this.stormDef = wantDef;
         this.updateHud();
       }
-      if (shocked && time > (this.nextStormHeal || 0)) {
-        this.nextStormHeal = time + 1000;
-        const max = shipStats(this.run).maxHp;
-        if (this.run.hp < max) {
-          this.run.hp = Math.min(max, this.run.hp + P_LIGHT_REGEN * shocked);
-          this.popup(this.ship.x, this.ship.y - 40, '+' + (P_LIGHT_REGEN * shocked), '#fff0a0');
-          this.updateHud();
-        }
-      }
+      // the heal is no longer ticked here — it is paid per body at the moment
+      // the sweep lands, in stormCrownHeal()
     }
 
     // NANOBOTS draft + REGEN CORE skill: passive regen

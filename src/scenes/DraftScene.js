@@ -24,37 +24,47 @@ class DraftScene extends Phaser.Scene {
       const x = w / 2 + (i - (cards.length - 1) / 2) * 260, y = h / 2 + 10;
       const stacks = draftCount(this.run, d.id);
 
-      // evolved cards get their own gold frame — a maxed card paying off
-      // should be visibly a different kind of pick, not another purple one
+      // Three visually distinct kinds of pick, so the rarest never reads as
+      // "another purple one": ordinary = purple, EVOLUTION = gold, PREMIUM =
+      // red. Premium cards are the once-a-run void capstones and were sharing
+      // the ordinary frame, which buried the rarest card in the game.
       const evo = !!d.evoOf;
-      const idle = evo ? 0x241d0e : 0x151022;
-      const hover = evo ? 0x3a2f14 : 0x241a38;
+      const prem = !!d.premium;
+      const style = prem
+        ? { line: 0xe3242b, css: '#e3242b', idle: 0x2a0d12, hover: 0x40141c,
+            badge: '◆ PREMIUM ◆', width: 3 }
+        : evo
+          ? { line: 0xf5c542, css: '#f5c542', idle: 0x241d0e, hover: 0x3a2f14,
+              badge: '★ EVOLUTION ★', width: 3 }
+          : { line: 0xa85cf0, css: '#a85cf0', idle: 0x151022, hover: 0x241a38,
+              badge: null, width: 2 };
 
-      const card = this.add.rectangle(x, y, 230, 150, idle)
-        .setStrokeStyle(evo ? 3 : 2, evo ? 0xf5c542 : 0xa85cf0)
+      const card = this.add.rectangle(x, y, 230, 150, style.idle)
+        .setStrokeStyle(style.width, style.line)
         .setInteractive({ useHandCursor: true });
-      card.on('pointerover', () => card.setFillStyle(hover));
-      card.on('pointerout', () => card.setFillStyle(idle));
+      card.on('pointerover', () => card.setFillStyle(style.hover));
+      card.on('pointerout', () => card.setFillStyle(style.idle));
       card.on('pointerup', () => this.pick(d));
 
-      if (evo) {
-        const badge = this.add.text(x, y - 62, '★ EVOLUTION ★', {
-          fontFamily: 'monospace', fontSize: '11px', color: '#f5c542', fontStyle: 'bold'
+      if (style.badge) {
+        const badge = this.add.text(x, y - 62, style.badge, {
+          fontFamily: 'monospace', fontSize: '11px', color: style.css, fontStyle: 'bold'
         }).setOrigin(0.5);
         this.tweens.add({ targets: badge, alpha: 0.4, duration: 700, yoyo: true, repeat: -1 });
       }
 
       this.add.text(x, y - 40, d.name, {
         fontFamily: 'monospace', fontSize: '16px',
-        color: evo ? '#f5c542' : '#f2f2f2', fontStyle: 'bold'
+        color: (evo || prem) ? style.css : '#f2f2f2', fontStyle: 'bold'
       }).setOrigin(0.5);
       this.add.text(x, y - 10, d.desc, {
         fontFamily: 'monospace', fontSize: '12px', color: '#cccccc',
         wordWrap: { width: 210 }, align: 'center'
       }).setOrigin(0.5);
       this.add.text(x, y + 45,
-        evo ? 'evolved from ' + draftById(d.evoOf).name : 'LV ' + stacks + ' / ' + d.max, {
-        fontFamily: 'monospace', fontSize: '11px', color: evo ? '#f5c542' : '#a85cf0'
+        evo ? 'evolved from ' + draftById(d.evoOf).name
+            : prem ? 'once per run' : 'LV ' + stacks + ' / ' + d.max, {
+        fontFamily: 'monospace', fontSize: '11px', color: style.css
       }).setOrigin(0.5);
     });
 

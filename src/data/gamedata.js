@@ -1042,7 +1042,7 @@ const DRAFTS = [
     desc: 'PREMIUM · every 15s time STOPS for 5s · when it breaks: +50% defense briefly' },
   { id: 'p_light', premium: true, reqVoid: 'light', max: 1,
     name: 'STORM CROWN',
-    desc: 'PREMIUM · per shocked foe: 150 HP/s and +15% defense · lost when it dies' }
+    desc: 'PREMIUM · heals 150 per foe caught in the sweep · +15% defense per shocked foe' }
 ];
 
 // how often a premium card is even eligible to appear in a draft
