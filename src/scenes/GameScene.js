@@ -892,7 +892,7 @@ class GameScene extends Phaser.Scene {
     // brutal tiers: the x10 scale would freeze mining — cap rock TTK to the
     // player's real output (the reward follows the capped hp)
     if (d >= BRUTAL_DIFF) {
-      a.hp = Math.max(1, Math.min(a.hp, Math.round(this.estimateDps() * 1.5)));
+      a.hp = anchoredHp(a.hp, this.estimateDps(), this.run, 1.5);
     }
     a.reward = a.hp * 4;
     a.setAngularVelocity(Phaser.Math.Between(-50, 50));
@@ -1044,7 +1044,7 @@ class GameScene extends Phaser.Scene {
     // TTK anchor: a pirate never takes more than ~2s of the player's real
     // output, whatever the raw curve says. Applied at ALL difficulties now,
     // not just brutal, since the raw numbers explode long before then.
-    e.hp = Math.max(1, Math.min(e.hp, Math.round(this.estimateDps() * 2)));
+    e.hp = anchoredHp(e.hp, this.estimateDps(), this.run, 2);
     // interceptors trade toughness for speed
     if (kind === 'interceptor') e.hp = Math.max(1, Math.round(e.hp * 0.6));
     // EXECUTIONER needs the spawn-time maximum to judge the threshold
@@ -1211,7 +1211,7 @@ class GameScene extends Phaser.Scene {
       * SECTORS[this.run.sector || 'safe'].hpMult * diffStats(d).hp));
     e.hp = Math.max(2, Math.round(base * 2 * g.hp));
     if (d >= BRUTAL_DIFF) {
-      e.hp = Math.max(2, Math.min(e.hp, Math.round(this.estimateDps() * 3)));
+      e.hp = Math.max(2, anchoredHp(e.hp, this.estimateDps(), this.run, 3));
     }
     e.maxHp = e.hp;
     e.dmgX = g.dmg;   // crash() reads this for both contact hits and lasers
@@ -1839,10 +1839,8 @@ class GameScene extends Phaser.Scene {
     // static numbers explode.
     const dps = this.estimateDps();
     const secs = infernal ? [40, 120] : mega ? [15, 45] : elite ? [6, 18] : [4, 12];
-    b.hp = Math.round(Math.max(b.hp, dps * secs[0]));
-    if ((this.run.difficulty || 0) >= BRUTAL_DIFF) {
-      b.hp = Math.round(Math.min(b.hp, dps * secs[1]));
-    }
+    b.hp = anchoredBossHp(b.hp, dps, this.run, secs[0], secs[1],
+      (this.run.difficulty || 0) >= BRUTAL_DIFF);
     b.maxHp = b.hp;
     // ENERGY SHIELD: bosses arrive shielded and re-shield at HP phase gates —
     // the shield soaks ALL damage (and blocks EXECUTIONER) until it breaks,

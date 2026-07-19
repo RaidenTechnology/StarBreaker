@@ -462,6 +462,83 @@ function enemyCap(run) {
   return Math.min(byFloor, 8 + 2 * Math.max(0, d - 2) + deep);
 }
 
+// ---------- the TTK anchor ----------
+// Enemy HP used to be clamped to the PLAYER's own DPS, which sounds like a
+// safety net but was really the whole formula: raw HP sat ~40x above the clamp
+// at floor 29, so the clamp bound at every floor of every difficulty and
+// time-to-kill was pinned at exactly 2.00s forever. Every point of damage you
+// bought — rarity, levels, the damage tree, reforges, hull tier, draft cards —
+// raised enemy HP by the identical factor and bought you nothing. Meanwhile
+// defense compounded freely (effective HP 110 -> 3080 over a run), so you got
+// steadily harder to kill while enemies never got faster to kill.
+//
+// The anchor is now a FLOOR-based expectation instead of a mirror. It asks
+// "what would a player who took the obvious upgrades and nothing more be
+// doing here?" and sizes enemies to that. Out-invest the reference and you
+// kill faster; neglect damage and you kill slower. Progression is real again.
+const ANCHOR_SECONDS = 2;
+const TTK_MIN = 0.5;   // even a monstrous build spends this long on a pirate
+const TTK_MAX = 6;     // even a neglected one never faces a sponge
+
+// The reference build for a floor: not just a weapon, but the weapon PLUS the
+// skill levels, hull tier and damage cards a player who kept up would own by
+// now. Modelling only the gun put the reference ~27x under a real late build,
+// which pinned every serious player to the TTK_MIN rail and would have made
+// floor 29 faster than before rather than slower.
+//
+// It runs through the game's own shipStats/damageMult, so it tracks any future
+// retuning of those curves automatically instead of drifting from them.
+const _baseCache = {};
+function baselineDps(run) {
+  const lv = run.level || 1;
+  const d = run.difficulty || 0;
+  const key = lv + ':' + d;
+  if (_baseCache[key] !== undefined) return _baseCache[key];
+
+  const step = Math.min(5, Math.floor(lv / 6));          // expected skill ranks
+  const ref = Object.assign(baseRun(), {
+    level: lv, difficulty: d,
+    shipTier: Math.min(RARITIES.length - 1, Math.floor(lv / 5)),
+    shipLevel: Math.max(1, lv),
+    skills: ['weapon_damage', 'damage_core', 'overdrive'],
+    skillLv: { weapon_damage: step, damage_core: step },
+    weapons: [{ type: 'railgun', rarity: Math.min(RARITIES.length - 1, Math.floor(lv / 5)),
+                level: Math.min(25, lv), mod: null }],
+    active: 0,
+    draftPicks: { d_dmg: step }
+  });
+  const ws = weaponStats(ref.weapons[0]);
+  const dps = ws.damage * ws.count * (1000 / ws.fireRate)
+    * shipStats(ref).dmgMult * damageMult(ref, 'railgun');
+
+  _baseCache[key] = dps;
+  return dps;
+}
+
+// Enemy HP for a floor, given what the player can actually put out.
+// `mine` is the player's real DPS; it now only supplies the GUARD RAILS.
+// `seconds` is how long this KIND of target should take relative to the
+// reference build — rocks are quicker than pirates, Guests are tougher.
+function anchoredHp(rawHp, mine, run, seconds) {
+  const secs = seconds || ANCHOR_SECONDS;
+  const scale = secs / ANCHOR_SECONDS;
+  const target = baselineDps(run) * secs;
+  const bounded = Math.min(Math.max(target, mine * TTK_MIN * scale),
+                           mine * TTK_MAX * scale);
+  return Math.max(1, Math.round(Math.min(rawHp, bounded)));
+}
+
+// Bosses had the same problem in band form: HP was floored AND capped against
+// the player's own DPS, so every boss lasted secs[0]..secs[1] no matter what
+// you brought. Same treatment — the floor expectation sets the length, your
+// real output only keeps it inside a sane window.
+function anchoredBossHp(rawHp, mine, run, minSecs, maxSecs, capped) {
+  let hp = Math.max(rawHp, baselineDps(run) * minSecs);
+  hp = Math.max(hp, mine * minSecs * 0.4);      // a monster build still has a fight
+  if (capped) hp = Math.min(hp, mine * maxSecs); // a weak one never stalls forever
+  return Math.max(1, Math.round(hp));
+}
+
 const ORBITAL_CD = 90000;
 // most orbital impact marks allowed on screen at once (JUDGEMENT fires one
 // per meteor, so without a ceiling they stack until the playfield is unreadable)
