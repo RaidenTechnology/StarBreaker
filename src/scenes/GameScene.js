@@ -387,9 +387,12 @@ class GameScene extends Phaser.Scene {
         ['Y', 'TURRETS', 'Turrets', 0xe3242b],     // red
         ['C', 'COLLECT', 'Collections', 0xf5c542], // gold — rewards
         ['V', 'VOID', 'VoidShop', 0xa85cf0],       // purple
+        ['G', 'ARMOURY', 'Armoury', 0xff8c42],     // orange — defense
+        ['X', 'CRAFT', 'Craft', 0x58d858],         // green — fabrication
         ['ESC', 'MENU', 'Settings', 0xf2f2f2],     // neutral
       ];
       this.legendChips = {};
+      // 9 chips at 84+6 must still clear the 960 design width: 16 + 9*90 = 826
       const chipW = 84, gap = 6, legY = h - 100;
       legend.forEach(([key, label, sceneKey, col], i) => {
         const x = 16 + chipW / 2 + i * (chipW + gap);
@@ -412,8 +415,10 @@ class GameScene extends Phaser.Scene {
       // touch: menu chips live TOP-CENTER — bottom corners belong to the
       // thumbs and palms brushed them open constantly. They fire on RELEASE
       // (tap), so a drag that wanders across a chip never triggers it.
+      // 9 chips at 88 = 792, and GW never drops below the 960 design width
       const chipRow = [['SHOP', 'Shop'], ['SKILL', 'Skills'], ['PETS', 'Pets'],
-        ['TURR', 'Turrets'], ['COLL', 'Collections'], ['OPT', 'Settings']];
+        ['TURR', 'Turrets'], ['COLL', 'Collections'], ['VOID', 'VoidShop'],
+        ['ARMOR', 'Armoury'], ['CRAFT', 'Craft'], ['OPT', 'Settings']];
       const rowW = chipRow.length * 88;
       chipRow.forEach(([label, key], i) => {
         const x = w / 2 - rowW / 2 + 44 + i * 88, y = 104;

@@ -125,14 +125,16 @@ class ArmourScene extends Phaser.Scene {
       armourStoneKeys().forEach((key, k) => {
         const st = ARMOUR_REFORGES[key];
         const owned = p.mod === key;
+        // y+70 keeps the row inside its own 88px card (bottom y+72) — at y+74
+        // it bled over the next slot's top edge
         const sx = x - 150 + k * 92;
-        const btn = D(this.add.rectangle(sx, y + 74, 86, 20, 0x1a1024)
+        const btn = D(this.add.rectangle(sx, y + 70, 86, 18, 0x1a1024)
           .setStrokeStyle(1, owned ? 0xa85cf0 : 0x6a4a8a, owned ? 1 : 0.7));
         if (!owned) {
           btn.setInteractive({ useHandCursor: true });
           btn.on('pointerup', () => this.buyStone(slot, key));
         }
-        D(this.add.text(sx, y + 74, st.name + (owned ? ' ✓' : ' ◈' + st.stone), {
+        D(this.add.text(sx, y + 70, st.name + (owned ? ' ✓' : ' ◈' + st.stone), {
           fontFamily: 'monospace', fontSize: '9px',
           color: owned ? '#a85cf0'
             : ((this.run.voidCredits || 0) >= st.stone ? '#d0b0f0' : '#666666'),

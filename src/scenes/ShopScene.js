@@ -80,8 +80,11 @@ class ShopScene extends Phaser.Scene {
 
     this.dynObjs = [];
 
-    this.input.keyboard.on('keydown-B', () => this.close());
-    this.input.keyboard.on('keydown-ESC', () => this.close());
+    this.stoneObjs = null;
+    // the stone picker is a layer above the shop: a close key retires the
+    // topmost thing on screen, not the whole shop out from under it
+    this.input.keyboard.on('keydown-B', () => this.stoneObjs ? this.closeStones() : this.close());
+    this.input.keyboard.on('keydown-ESC', () => this.stoneObjs ? this.closeStones() : this.close());
 
     this.refresh();
   }
@@ -231,27 +234,89 @@ class ShopScene extends Phaser.Scene {
 
   // The stone row sits under whichever armament panel is showing — slot
   // weapons or the void loadout — since one table drives both.
+  // Stone reforges are bought with VOID credits and picked deliberately, not
+  // rolled — a rare, considered purchase. They used to sit as an inline row in
+  // the right column, which collided with SHIP LEVEL the moment there was more
+  // than one stone and overflowed the 350px column at four. They live in their
+  // own panel now: it costs nothing when closed and takes any number of stones.
   drawStoneRow(D, ux, currentMod) {
+    const n = stoneReforges().length;
+    const owned = currentMod && REFORGES[currentMod] && REFORGES[currentMod].stone;
+    const strip = D(this.add.rectangle(ux, 286, 350, 16, 0x1a1024)
+      .setStrokeStyle(1, 0xa85cf0, 0.8)
+      .setInteractive({ useHandCursor: true }));
+    strip.on('pointerdown', () => this.openStones(currentMod));
+    D(this.add.text(ux, 286,
+      owned ? '◈ ' + REFORGES[currentMod].name + ' EQUIPPED — change stone'
+            : '◈ VOID REFORGE STONES — ' + n + ' available', {
+        fontFamily: 'monospace', fontSize: '10px', color: '#d0b0f0', fontStyle: 'bold'
+      }).setOrigin(0.5));
+  }
+
+  // The stone picker: its own layer above the shop, so it can never collide
+  // with the panels underneath no matter how many stones exist.
+  openStones(currentMod) {
+    if (this.stoneObjs) return;              // already open
+    Sfx.blip();
+    const w = this.scale.width, h = this.scale.height;
+    this.stoneObjs = [];
+    const S = o => { this.stoneObjs.push(o); return o; };
+
+    S(this.add.rectangle(w / 2, h / 2, w, h, 0x000000, 0.85)
+      .setDepth(40).setInteractive()).on('pointerdown', () => this.closeStones());
+    S(this.add.rectangle(w / 2, h / 2, 620, 400, 0x120c18)
+      .setStrokeStyle(2, 0xa85cf0).setDepth(41).setInteractive());
+    S(this.add.text(w / 2, h / 2 - 172, 'VOID REFORGE STONES', {
+      fontFamily: 'monospace', fontSize: '17px', color: '#a85cf0', fontStyle: 'bold'
+    }).setOrigin(0.5).setDepth(42));
+    S(this.add.text(w / 2, h / 2 - 152,
+      'chosen, not rolled · applies to your active weapon · VOID ' +
+      fmtCr(this.run.voidCredits || 0) + ' available', {
+        fontFamily: 'monospace', fontSize: '10px', color: '#777777'
+      }).setOrigin(0.5).setDepth(42));
+
+    // two columns, so the panel grows downward rather than off the screen edge
     stoneReforges().forEach((key, i) => {
       const r = REFORGES[key];
-      const sx = ux - 90 + i * 205;
-      const owned = currentMod === key;
+      const col = i % 2, row = Math.floor(i / 2);
+      const x = w / 2 - 150 + col * 300, y = h / 2 - 100 + row * 78;
+      const has = currentMod === key;
       const afford = (this.run.voidCredits || 0) >= r.stone;
-      const btn = D(this.add.rectangle(sx, 366, 195, 38, 0x1a1024)
-        .setStrokeStyle(2, owned ? 0xa85cf0 : 0x6a4a8a, owned ? 1 : 0.8));
-      if (!owned) {
+
+      const btn = S(this.add.rectangle(x, y, 288, 66, has ? 0x1c1228 : 0x160f1c)
+        .setStrokeStyle(2, has ? 0xa85cf0 : 0x6a4a8a, has || afford ? 1 : 0.5)
+        .setDepth(42));
+      if (!has) {
         btn.setInteractive({ useHandCursor: true });
-        btn.on('pointerdown', () => this.buyStone(key));
+        btn.on('pointerdown', () => { this.buyStone(key); this.closeStones(); });
       }
-      D(this.add.text(sx, 357, r.name + (owned ? '  ✓' : ''), {
+      S(this.add.text(x, y - 18, r.name + (has ? '  ✓ EQUIPPED' : ''), {
+        fontFamily: 'monospace', fontSize: '13px',
+        color: has ? '#a85cf0' : '#d0b0f0', fontStyle: 'bold'
+      }).setOrigin(0.5).setDepth(43));
+      S(this.add.text(x, y + 2, r.desc, {
+        fontFamily: 'monospace', fontSize: '11px', color: '#cccccc',
+        align: 'center', wordWrap: { width: 270 }
+      }).setOrigin(0.5).setDepth(43));
+      S(this.add.text(x, y + 22, has ? '' : 'VOID ' + r.stone, {
         fontFamily: 'monospace', fontSize: '11px',
-        color: owned ? '#a85cf0' : '#d0b0f0', fontStyle: 'bold'
-      }).setOrigin(0.5));
-      D(this.add.text(sx, 374, owned ? r.desc : r.desc + '  ·  VOID ' + r.stone, {
-        fontFamily: 'monospace', fontSize: '9px',
-        color: owned ? '#888888' : (afford ? '#a85cf0' : '#666666')
-      }).setOrigin(0.5));
+        color: afford ? '#a85cf0' : '#e3242b', fontStyle: 'bold'
+      }).setOrigin(0.5).setDepth(43));
     });
+
+    const close = S(this.add.rectangle(w / 2, h / 2 + 168, 160, 28, 0x1d1111)
+      .setStrokeStyle(1, 0xe3242b).setDepth(42)
+      .setInteractive({ useHandCursor: true }));
+    close.on('pointerdown', () => this.closeStones());
+    S(this.add.text(w / 2, h / 2 + 168, 'CLOSE', {
+      fontFamily: 'monospace', fontSize: '12px', color: '#e3242b', fontStyle: 'bold'
+    }).setOrigin(0.5).setDepth(43));
+  }
+
+  closeStones() {
+    if (!this.stoneObjs) return;
+    this.stoneObjs.forEach(o => o.destroy());
+    this.stoneObjs = null;
   }
 
   // stone reforges are deterministic: you buy the one you want, no gamble.
