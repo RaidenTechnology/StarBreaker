@@ -58,10 +58,11 @@ class GameScene extends Phaser.Scene {
 
     // ship
     this.ship = this.physics.add.sprite(
-      this.scale.width / 2, this.scale.height / 2,
-      'ship_' + this.run.shipType + this.run.shipTier
+      this.scale.width / 2, this.scale.height / 2, 'pilot_base'
     );
     this.ship.setCollideWorldBounds(true).setDepth(5);
+    this.ship.setTint(RARITIES[this.run.shipTier].color);   // hull tier reads as suit colour
+    this.buildPilot();
 
     // thruster exhaust
     this.thruster = this.add.particles(0, 0, 'pixel', {
@@ -215,7 +216,10 @@ class GameScene extends Phaser.Scene {
       // joystick or armed targeting would eat the first tap after the menu
       if (window.IS_TOUCH) this.releaseJoystick();
       this.orbitalAiming = false;
-      this.ship.setTexture('ship_' + this.run.shipType + this.run.shipTier);
+      // a hull tier bought in the shop re-colours the suit; the body stays
+      // the pilot (this used to slam a ship texture back onto the sprite)
+      this.ship.setTexture('pilot_base').setTint(RARITIES[this.run.shipTier].color);
+      this.updatePilot();
       if ((this.run.turret || 0) !== this.turretTier) this.setupTurret();
       if ((this.run.activePet || null) !== this.petType) this.setupPet();
       // bounty bought in the shop → elite dreadnought inbound
@@ -615,6 +619,47 @@ class GameScene extends Phaser.Scene {
   // source: 'bounty' for elite bounty loot (1M ceiling), anything else 600k.
   award(n, source) {
     this.run.credits += capPayout(creditGain(this.run, n), source);
+  }
+
+  // ---------- the pilot rig ----------
+  // The physics sprite carries the body; each armour slot is a separate image
+  // stacked on top of it. They mirror the ship's alpha, scale and visibility
+  // every frame, which means every tween already written against this.ship —
+  // the damage flicker, the death fade, the ascension spin — keeps working
+  // untouched and drags the whole figure with it.
+  buildPilot() {
+    this.gunArm = this.add.image(0, 0, 'b_pistol').setDepth(6).setOrigin(0, 0.5);
+    this.armour = PILOT_SLOTS.map(slot =>
+      this.add.image(0, 0, 'pilot_' + slot).setDepth(7).setVisible(false));
+    this.updatePilot();
+  }
+
+  updatePilot() {
+    if (!this.ship || !this.armour) return;
+    const s = this.ship;
+    // face the way you're shooting — a flip, never a spin
+    const facing = Math.cos(this.aim || 0) < 0 ? -1 : 1;
+    s.setFlipX(facing < 0);
+
+    this.armour.forEach((img, i) => {
+      const piece = equippedPiece(this.run, PILOT_SLOTS[i]);
+      img.setVisible(!!piece && s.visible);
+      if (!piece) return;
+      img.setPosition(s.x, s.y)
+         .setAlpha(s.alpha)
+         .setScale(s.scaleX * (facing < 0 ? -1 : 1), s.scaleY)
+         .setRotation(s.rotation)     // the ascension spin drags the armour too
+         .setTint(RARITIES[piece.rarity].color);
+    });
+
+    // the gun arm is the only part that actually points at the cursor
+    if (this.gunArm) {
+      this.gunArm.setVisible(s.visible)
+        .setPosition(s.x, s.y + 2)
+        .setRotation(this.aim || 0)
+        .setAlpha(s.alpha)
+        .setScale(1.6, 1.2);
+    }
   }
 
   // Every camera shake in the game funnels through here, so the effect has
@@ -2230,7 +2275,7 @@ class GameScene extends Phaser.Scene {
       const dmgMult = shipMult * damageMult(this.run, wpn.type);
       for (let i = 0; i < ws.count; i++) {
         const off = (i - (ws.count - 1) / 2) * ws.spread + Phaser.Math.FloatBetween(-0.02, 0.02);
-        this.spawnBullet(ws, wpn.type, this.ship.rotation + off, ws.damage * dmgMult);
+        this.spawnBullet(ws, wpn.type, this.aim + off, ws.damage * dmgMult);
       }
     });
 
@@ -2240,7 +2285,7 @@ class GameScene extends Phaser.Scene {
       const st = weaponStats(active);
       const side = draftCount(this.run, 'd_side') + 2 * draftCount(this.run, 'e_side');
       for (let s = 0; s < side; s++) {
-        const ang = this.ship.rotation + (s % 2 === 0 ? 0.6 : -0.6);
+        const ang = this.aim + (s % 2 === 0 ? 0.6 : -0.6);
         this.spawnBullet(st, active.type, ang,
           st.damage * shipMult * damageMult(this.run, active.type) * 0.6);
       }
@@ -2531,8 +2576,8 @@ class GameScene extends Phaser.Scene {
   updatePet(time, dt) {
     const pet = this.petSprite;
     if (!pet) return;
-    const homeX = this.ship.x - Math.cos(this.ship.rotation) * 34 - 10;
-    const homeY = this.ship.y - Math.sin(this.ship.rotation) * 34 - 14;
+    const homeX = this.ship.x - Math.cos(this.aim) * 34 - 10;
+    const homeY = this.ship.y - Math.sin(this.aim) * 34 - 14;
 
     const pLv = petLevel(this.run, this.petType);
 
@@ -2850,22 +2895,28 @@ class GameScene extends Phaser.Scene {
     // thruster exhaust from the tail
     if (moving) {
       this.thruster.emitParticleAt(
-        this.ship.x - Math.cos(this.ship.rotation) * 18,
-        this.ship.y - Math.sin(this.ship.rotation) * 18
+        this.ship.x - Math.cos(this.aim) * 18,
+        this.ship.y - Math.sin(this.aim) * 18
       );
     }
 
     // aim: desktop follows the mouse (world point recomputed every frame so
     // scaling never desyncs); touch is FULL AUTO-AIM on the nearest threat
+    // `aim` is the source of truth for every firing angle. It used to BE
+    // this.aim, but the pilot is a humanoid: spinning the sprite
+    // like a compass needle reads as broken. The body now stays upright and
+    // only flips left/right (Survivor.io does exactly this), while the aim
+    // angle lives on its own and the gun arm is what actually points.
     if (!window.IS_TOUCH) {
       const p = this.input.activePointer;
       p.updateWorldPoint(this.cameras.main);
-      this.ship.rotation = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, p.worldX, p.worldY);
+      this.aim = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, p.worldX, p.worldY);
     } else {
       const t = this.nearestOf(this.enemies, this.ship.x, this.ship.y)
              || this.nearestOf(this.asteroids, this.ship.x, this.ship.y);
-      if (t) this.ship.rotation = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, t.x, t.y);
+      if (t) this.aim = Phaser.Math.Angle.Between(this.ship.x, this.ship.y, t.x, t.y);
     }
+    this.updatePilot();
 
     // auto-fire: the ship shoots continuously — mouse only aims
     this.tryFire(time);

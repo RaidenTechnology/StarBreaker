@@ -75,8 +75,69 @@ class BootScene extends Phaser.Scene {
     }
   }
 
+  // ---------- the pilot ----------
+  // A Survivor.io-style chibi: oversized head, stubby body, read from a high
+  // front angle. Every piece is drawn on the SAME 28x34 canvas so the armour
+  // layers land exactly on the body without any per-piece offset maths.
+  //
+  // Each armour slot is its own texture precisely so the equipment system can
+  // show, hide and rarity-tint them independently — a single flat character
+  // image could never do that, which is the whole reason this is drawn in code.
+  drawPilot(g, part) {
+    const SKIN = 0xf0c090, SUIT = 0x3a4358, SUIT_HI = 0x505d78, DARK = 0x22262f;
+
+    if (part === 'base') {
+      // legs
+      g.fillStyle(SUIT).fillRect(9, 23, 4, 8).fillRect(15, 23, 4, 8);
+      // boots (bare)
+      g.fillStyle(DARK).fillRect(8, 30, 6, 3).fillRect(14, 30, 6, 3);
+      // torso — slight taper, lighter panel down the middle
+      g.fillStyle(SUIT).fillRect(7, 13, 14, 11);
+      g.fillStyle(SUIT_HI).fillRect(12, 14, 4, 9);
+      // arms
+      g.fillStyle(SUIT).fillRect(3, 14, 4, 8).fillRect(21, 14, 4, 8);
+      g.fillStyle(SKIN).fillRect(3, 21, 4, 3).fillRect(21, 21, 4, 3);
+      // head — the chibi proportion: nearly a third of the whole figure
+      g.fillStyle(SKIN).fillCircle(14, 8, 8);
+      g.fillStyle(DARK).fillRect(7, 2, 14, 4);          // hair line
+      g.fillStyle(0x1b1e25).fillRect(10, 8, 3, 2).fillRect(16, 8, 3, 2);  // eyes
+      g.lineStyle(1, DARK, 0.55).strokeCircle(14, 8, 8);
+
+    } else if (part === 'helm') {
+      // dome + brow + visor slit, drawn white so a tint reads true
+      g.fillStyle(0xffffff).fillCircle(14, 7, 9);
+      g.fillStyle(0xdddddd).fillRect(5, 7, 18, 3);
+      g.fillStyle(0x2a3550).fillRect(7, 8, 14, 4);      // visor glass
+      g.fillStyle(0xffffff).fillRect(12, 8, 4, 4);      // nose guard
+      g.fillStyle(0xeeeeee).fillRect(3, 6, 3, 6).fillRect(22, 6, 3, 6);   // ear cups
+
+    } else if (part === 'chest') {
+      // breastplate + the shoulder pads that give the silhouette its bulk
+      g.fillStyle(0xffffff).fillRect(6, 13, 16, 10);
+      g.fillStyle(0xdddddd).fillRect(12, 14, 4, 8);     // sternum ridge
+      g.fillStyle(0xffffff).fillCircle(5, 15, 4).fillCircle(23, 15, 4);
+      g.fillStyle(0xcccccc).fillRect(6, 21, 16, 2);     // belt line
+
+    } else if (part === 'legs') {
+      g.fillStyle(0xffffff).fillRect(8, 22, 6, 7).fillRect(14, 22, 6, 7);
+      g.fillStyle(0xdddddd).fillRect(8, 22, 12, 2);     // hip plate
+      g.fillStyle(0xcccccc).fillRect(13, 23, 2, 6);     // centre seam
+
+    } else if (part === 'boots') {
+      g.fillStyle(0xffffff).fillRect(7, 29, 7, 5).fillRect(14, 29, 7, 5);
+      g.fillStyle(0xdddddd).fillRect(7, 29, 14, 2);     // ankle guard
+    }
+  }
+
   makeTextures() {
     const g = this.add.graphics();
+
+    // ---- the pilot and every armour layer, all on one 28x34 grid
+    ['base', 'helm', 'chest', 'legs', 'boots'].forEach(part => {
+      this.drawPilot(g, part);
+      g.generateTexture('pilot_' + part, 28, 34);
+      g.clear();
+    });
 
     // ---- ships: every type × every rarity tier
     Object.keys(SHIP_TYPES).forEach(typeKey => {

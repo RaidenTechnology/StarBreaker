@@ -104,6 +104,35 @@ const SKILLS = [
   { id: 'vw_meteor',     tier: 15, col: 0,  name: 'METEOR ATTUNEMENT', desc: '+15% ASTRONOMIC dmg / lv',  reqBroken: 1800, costs: [700000, 1600000, 3500000], reqVoid: 'meteor' }
 ];
 
+// ---------- armour ----------
+// Four slots, each holding { rarity, level, mod } or null. The pilot rig in
+// GameScene draws one layer per slot, tinted by the piece's rarity, so gear
+// is legible on the character itself rather than only in a menu.
+const PILOT_SLOTS = ['helm', 'chest', 'legs', 'boots'];
+
+const ARMOUR_SLOTS = {
+  helm:  { name: 'HELMET',    def: 3 },
+  chest: { name: 'CHESTPLATE', def: 6 },
+  legs:  { name: 'GREAVES',   def: 4 },
+  boots: { name: 'BOOTS',     def: 2 }
+};
+
+function equippedPiece(run, slot) {
+  return (run.armour || {})[slot] || null;
+}
+
+// Defense from worn armour: the slot's base weight scaled by rarity, so a
+// UNIQUE helmet is worth far more than a COMMON one. This is the separate
+// defense stat the equipment ladder feeds.
+function armourDefense(run) {
+  return PILOT_SLOTS.reduce((sum, slot) => {
+    const p = equippedPiece(run, slot);
+    if (!p) return sum;
+    const base = ARMOUR_SLOTS[slot].def;
+    return sum + base * RARITIES[p.rarity].mult * (1 + 0.08 * ((p.level || 1) - 1));
+  }, 0);
+}
+
 // ---------- specializations ----------
 // Every bonus in this game stacks additively, so the optimal play was always
 // "take everything" and two runs looked identical by floor 20. A doctrine is
@@ -493,6 +522,7 @@ function baseRun() {
     spearStacks: 0,            // VOID SPEAR: Guests slain this life
     tempDef: 0,                // transient defense from void abilities
     spec: null,                // doctrine, chosen once at floor 5
+    armour: { helm: null, chest: null, legs: null, boots: null },
     hp: 100,
     difficulty: 0,             // ascension tier (VERY EASY → … → NIGHTMARE+)
     shipTier: 0,               // rarity tier of the hull
@@ -1010,7 +1040,8 @@ const DEFENSE_HARD_CAP = 90;
 
 function defensePct(run) {
   const permanent = Math.min(75,
-    Math.min(run.defense || 0, 60) + 3 * skillLevel(run, 'armor'));
+    Math.min(run.defense || 0, 60) + 3 * skillLevel(run, 'armor')
+    + armourDefense(run));                          // worn equipment
   return Math.min(DEFENSE_HARD_CAP, permanent + (run.tempDef || 0));
 }
 
