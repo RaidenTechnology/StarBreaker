@@ -910,38 +910,30 @@ class GameScene extends Phaser.Scene {
 
     const e = this.enemies.create(x, y, tex).setDepth(4);
     e.kind = kind;
-    // past floor 10 pirates armor up: they die to hit COUNT, not damage —
-    // 4 hits at 11+, 6 at 21+, 8 at 31+ ...
-    if (lv > 10) {
-      e.hitBased = true;
-      e.hitsLeft = 4 + 2 * Math.floor((lv - 11) / 10);
-      e.setTint(0xffd0d0);   // faint sheen marks armored pirates
-    } else {
-      e.hp = Math.max(1, Math.round(lv * 0.8));   // gentler early-game HP
-    }
-    // risky sectors + ascension difficulty toughen pirates
-    // (hp-based scale; armored gain extra hits — CAPPED past HARD, the raw
-    // x10 curve would demand 1000+ hits and mobs would never visibly die)
+    // Every pirate is HP-based. Past floor 10 they used to switch to a hit
+    // COUNT instead, which severed damage from the game entirely: damageEnemy
+    // did hitsLeft-- and never read dmg, so a COMMON Lv1 railgun and a UNIQUE
+    // Lv25 one behind the whole damage tree killed in the same four hits.
+    // Worse, a shotgun's five pellets each stripped a hit, making the weakest
+    // gun in the game six times faster than the strongest.
+    //
+    // The DPS anchor below is what hit-counting was really reaching for — it
+    // already kept boss and brutal-tier fights bounded — so the anchor now
+    // covers every enemy and damage means something again at every floor.
+    e.hp = Math.max(1, Math.round(lv * 0.8 * (lv > 10 ? 1 + (lv - 10) * 0.35 : 1)));
+    if (lv > 10) e.setTint(0xffd0d0);   // faint sheen still marks armored pirates
+
     const hpm = SECTORS[this.run.sector || 'safe'].hpMult;
     const dhp = diffStats(this.run.difficulty || 0).hp;
-    if (e.hitBased) {
-      e.hitsLeft += (hpm >= 2.2 ? 3 : hpm > 1 ? 1 : 0)
-        + Math.min(Math.max(0, Math.round(dhp) - 1), 4 + 4 * d);
-    } else {
-      e.hp = Math.max(1, Math.round(e.hp * hpm * dhp));
-      // brutal tiers: cap mob TTK to ~2s of the player's real output
-      if (d >= BRUTAL_DIFF) {
-        e.hp = Math.max(1, Math.min(e.hp, Math.round(this.estimateDps() * 2)));
-      }
-    }
+    e.hp = Math.max(1, Math.round(e.hp * hpm * dhp));
+    // TTK anchor: a pirate never takes more than ~2s of the player's real
+    // output, whatever the raw curve says. Applied at ALL difficulties now,
+    // not just brutal, since the raw numbers explode long before then.
+    e.hp = Math.max(1, Math.min(e.hp, Math.round(this.estimateDps() * 2)));
     // interceptors trade toughness for speed
-    if (kind === 'interceptor') {
-      if (e.hitBased) e.hitsLeft = Math.max(2, Math.ceil(e.hitsLeft * 0.6));
-      else e.hp = Math.max(1, Math.round(e.hp * 0.6));
-    }
-    // EXECUTIONER needs the spawn-time maximums to judge the threshold
+    if (kind === 'interceptor') e.hp = Math.max(1, Math.round(e.hp * 0.6));
+    // EXECUTIONER needs the spawn-time maximum to judge the threshold
     e.maxHp = e.hp;
-    e.maxHits = e.hitsLeft;
     e.nextShot = this.time.now + Phaser.Math.Between(1200, 2200);
   }
 
@@ -1441,8 +1433,8 @@ class GameScene extends Phaser.Scene {
         this.damageEnemy(e, dmg);
         struck++;
         // radiation: melts up to 30% of max health over the next seconds.
-        // hit-armored and bosses are immune (hits ignore damage, shields melt weird)
-        if (e.active && !e.isBoss && !e.hitBased && e.radLeft === undefined) {
+        // bosses are immune (their shields melt weird)
+        if (e.active && !e.isBoss && e.radLeft === undefined) {
           e.radLeft = Math.round((e.maxHp || e.hp) * 0.30);
         }
       });
@@ -1529,7 +1521,7 @@ class GameScene extends Phaser.Scene {
     this.time.delayedCall(50, () => {
       if (!e.active) return;
       e.clearTint();
-      if (e.hitBased) e.setTint(0xffd0d0);
+      if (this.run.level > 10) e.setTint(0xffd0d0);   // armored-pirate sheen
       if (e.isGuest) e.setTint(VOID_GUESTS[e.voidClass].tint);  // keep class colors
     });
 
@@ -1568,13 +1560,8 @@ class GameScene extends Phaser.Scene {
       return;
     }
 
-    if (e.hitBased) {
-      e.hitsLeft--;
-      if (e.hitsLeft > 0) { this.tryExecute(e); return; }
-    } else {
-      e.hp -= dmg;
-      if (e.hp > 0) { this.tryExecute(e); return; }
-    }
+    e.hp -= dmg;
+    if (e.hp > 0) { this.tryExecute(e); return; }
     this.killEnemy(e, Math.round((10 + this.run.level * 6) * creditMult(this.run)));
   }
 
@@ -1584,9 +1571,7 @@ class GameScene extends Phaser.Scene {
     const lv = skillLevel(this.run, 'executioner');
     if (!lv || !e.active) return false;
     if (e.isBoss && e.shieldHp > 0) return false;   // shields block execution
-    const frac = e.hitBased
-      ? e.hitsLeft / Math.max(1, e.maxHits || e.hitsLeft)
-      : e.hp / Math.max(1, e.maxHp || e.hp);
+    const frac = e.hp / Math.max(1, e.maxHp || e.hp);
     if (frac > EXECUTE_PCT[lv - 1]) return false;
     this.popup(e.x, e.y - 26, 'EXECUTED', '#ff2244');
     this.explode(e.x, e.y, 14, [0xff2244, 0xffffff]);
@@ -3066,13 +3051,8 @@ class GameScene extends Phaser.Scene {
               if (!o.active || o === e || o.isBoss || o.voidBuffed) return;
               if (Phaser.Math.Distance.Between(e.x, e.y, o.x, o.y) > g.auraR) return;
               o.voidBuffed = true;
-              if (o.hitBased) {
-                o.hitsLeft = Math.ceil(o.hitsLeft * 1.5);
-                o.maxHits = Math.ceil((o.maxHits || o.hitsLeft) * 1.5);
-              } else {
-                o.hp = Math.round(o.hp * 1.5);
-                o.maxHp = Math.round((o.maxHp || o.hp) * 1.5);
-              }
+              o.hp = Math.round(o.hp * 1.5);
+              o.maxHp = Math.round((o.maxHp || o.hp) * 1.5);
               this.popup(o.x, o.y - 18, '+50% HP', '#a85cf0');
             });
           } else {
