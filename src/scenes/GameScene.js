@@ -55,6 +55,10 @@ class GameScene extends Phaser.Scene {
     this.shockReadyAt = 0;     // SHOCKWAVE [Q] cooldown
     this.orbReadyAt = 0;       // ORBITAL STRIKE [F] cooldown
     this.orbitalAiming = false; // touch: ORBITAL armed, waiting for a target tap
+    this.orbitalTookTap = false;
+    this.meteorOrder = null;    // queued ASTRONOMIC strike point (click/tap)
+    this.meteorEverFired = false;
+    this.meteorHint = null;
     this.deployed = [];        // placed ground turrets
     this.droneSprites = [];    // ORBIT DRONE draft sprites
     this.forcefieldUp = false; // FORCEFIELD draft shield
@@ -208,6 +212,10 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-V', () => this.openOverlay('VoidShop'));
 
     if (window.IS_TOUCH) this.setupTouchControls();
+    // Registered AFTER the touch handler on purpose: on a tap that ORBITAL had
+    // already claimed as its strike order, that handler runs first and sets the
+    // flag this one checks, so one tap can never spend two abilities.
+    this.input.on('pointerdown', (p, over) => this.orderMeteor(p, over));
     this.buildHud();
     this.setupTurret();
     this.setupPet();
@@ -253,6 +261,9 @@ class GameScene extends Phaser.Scene {
       // joystick or armed targeting would eat the first tap after the menu
       if (window.IS_TOUCH) this.releaseJoystick();
       this.orbitalAiming = false;
+      // the tap that CLOSED the menu must not fall out of the sky as a meteor
+      this.meteorOrder = null;
+      this.orbitalTookTap = false;
       // a hull tier bought in the shop re-colours the suit; the body stays
       // the pilot (this used to slam a ship texture back onto the sprite)
       this.ship.setTexture('pilot_base').setTint(RARITIES[this.run.shipTier].color);
@@ -335,6 +346,7 @@ class GameScene extends Phaser.Scene {
       // handlers and don't waste the strike.
       if (this.orbitalAiming && !(over && over.length)) {
         this.orbitalAiming = false;
+        this.orbitalTookTap = true;   // orderMeteor must not spend it again
         this.castOrbital(p.x, p.y);
         return;
       }
@@ -1343,10 +1355,71 @@ class GameScene extends Phaser.Scene {
       this.nextLight = time + voidAscendCd(this.run, VOID_WEAPONS.light.cd);
       chain(() => this.castVoidLight(this.voidAim()));
     }
+    // The ASTRONOMIC line is the one armament you aim yourself. The spear and
+    // the light sweep out from the ship and only need a facing, but a meteor
+    // picks a POINT — and picking it for the player was the last thing in the
+    // arsenal still playing the game on its own. It lands where you click now,
+    // and if you never click it never falls.
     if (vw.meteor && time > (this.nextMeteor || 0)) {
-      this.nextMeteor = time + voidAscendCd(this.run, VOID_WEAPONS.meteor.cd);
-      chain(() => this.castVoidMeteor());
+      const p = this.input.activePointer;
+      // Desktop: holding the button walks a barrage under the cursor.
+      // Touch: the aim finger RESTS on the glass while you play, so reading a
+      // held pointer there would just be auto-fire wearing a different hat —
+      // each tap orders exactly one strike.
+      const order = this.meteorOrder
+        || (!window.IS_TOUCH && p.isDown ? { x: p.worldX, y: p.worldY } : null);
+      if (order) {
+        this.meteorOrder = null;
+        this.meteorEverFired = true;
+        this.clearMeteorHint();
+        this.nextMeteor = time + voidAscendCd(this.run, VOID_WEAPONS.meteor.cd);
+        let n = 0;
+        // SIDE CANNON follow-ups scatter around the order instead of stacking
+        // on it — three identical circles on one spot read as one circle.
+        chain(() => this.castVoidMeteor(n++ ? this.scatterAround(order, 110) : order));
+      } else {
+        this.showMeteorHint();
+      }
     }
+  }
+
+  // A click/tap is a strike order for the ASTRONOMIC line. It is only QUEUED
+  // here; updateVoidWeapons decides when the cooldown lets it through. Ordering
+  // during the cooldown holds the click and spends it the moment the weapon is
+  // ready — ordinary input buffering, so a click landing a frame early is not
+  // simply eaten. It banks exactly ONE order, never a stockpile: a later click
+  // overwrites the pending point rather than adding to a queue.
+  orderMeteor(p, over) {
+    if (this.gameOver || this.paused) return;
+    if (!voidWpnLevel(this.run, 'meteor')) return;
+    if (over && over.length) return;         // a tap on a button is not an order
+    if (this.orbitalTookTap) { this.orbitalTookTap = false; return; }
+    // touch: the left of the screen is the joystick's, and always will be
+    if (window.IS_TOUCH && p.x < this.scale.width * 0.46) return;
+    this.meteorOrder = { x: p.worldX, y: p.worldY };
+  }
+
+  scatterAround(pt, r) {
+    return {
+      x: pt.x + Phaser.Math.Between(-r, r),
+      y: pt.y + Phaser.Math.Between(-r, r)
+    };
+  }
+
+  // A weapon that does nothing until told reads as a broken weapon the first
+  // time you carry one. This says so once, until the first strike is ordered.
+  showMeteorHint() {
+    if (this.meteorEverFired || this.meteorHint || this.gameOver) return;
+    this.meteorHint = this.add.text(this.scale.width / 2, this.scale.height - 96,
+      window.IS_TOUCH ? 'TAP TO CALL A METEOR' : 'CLICK TO CALL A METEOR', {
+        fontFamily: 'monospace', fontSize: '16px', color: '#ff8830', fontStyle: 'bold'
+      }).setOrigin(0.5).setDepth(30);
+    this.tweens.add({ targets: this.meteorHint, alpha: 0.35,
+      duration: 600, yoyo: true, repeat: -1 });
+  }
+
+  clearMeteorHint() {
+    if (this.meteorHint) { this.meteorHint.destroy(); this.meteorHint = null; }
   }
 
   // VOID SPEAR → VOID SOVEREIGN: cone slash toward the cursor
@@ -1378,7 +1451,7 @@ class GameScene extends Phaser.Scene {
 
   // ASTRONOMIC WANDERER → HUNTER: meteors mark their landing zone in purple,
   // fall for 2s, then blast + irradiate. Evolved: twin strikes, bigger rock.
-  castVoidMeteor() {
+  castVoidMeteor(at) {
     const evolved = voidWpnPower(voidWpnLevel(this.run, 'meteor')) >= VOID_EVO_POWER;
     // The twin strike SPLITS the volley, it does not duplicate it — same rule
     // castVoidLight has always followed for its waves. Evolving used to double
@@ -1386,7 +1459,16 @@ class GameScene extends Phaser.Scene {
     // times the spear. Two bigger rocks covering two clusters is the upgrade;
     // the extra damage is not.
     const shots = evolved ? 2 : 1;
-    for (let i = 0; i < shots; i++) this.callMeteor(evolved, shots);
+    for (let i = 0; i < shots; i++) {
+      // ASTRONOMIC HUNTER's pair straddles the aim point rather than landing
+      // on top of itself, so the evolution buys you a wider bite of the field
+      // for the same total payload — which is what the second rock is FOR.
+      const point = !at ? null
+        : shots > 1
+          ? { x: at.x + (i ? 1 : -1) * VOID_WEAPONS.meteor.evoRadius * 0.85, y: at.y }
+          : at;
+      this.callMeteor(evolved, shots, point);
+    }
   }
 
   // a target's own body reaches this far past its center point — used so
@@ -1668,31 +1750,40 @@ class GameScene extends Phaser.Scene {
     });
   }
 
-  callMeteor(evolved, shots) {
+  // `at` is the point the player ordered. It is optional only so the
+  // densest-cluster search below survives as the fallback for any caller that
+  // has no aim to give — the weapon itself always passes one now.
+  callMeteor(evolved, shots, at) {
     const s = VOID_WEAPONS.meteor;
     const w = this.scale.width, h = this.scale.height;
     const radius = evolved ? s.evoRadius : s.radius;
-    // Land on the DENSEST cluster, not a random target. Every live object is
-    // scored by how many others sit inside the blast around it, so the strike
-    // hits where it does the most work. Enemies count double — a rock is
-    // worth breaking, a pirate is worth killing.
-    const pool = this.enemies.getChildren().filter(o => o.active)
-      .concat(this.asteroids.getChildren().filter(o => o.active));
-    let best = null, bestScore = -1;
-    pool.forEach(c => {
-      let score = 0;
-      pool.forEach(o => {
-        if (Phaser.Math.Distance.Between(c.x, c.y, o.x, o.y) <= radius) {
-          score += this.enemies.contains(o) ? 2 : 1;
-        }
+    let px = at && at.x, py = at && at.y;
+    if (!at) {
+      // Land on the DENSEST cluster, not a random target. Every live object is
+      // scored by how many others sit inside the blast around it, so the strike
+      // hits where it does the most work. Enemies count double — a rock is
+      // worth breaking, a pirate is worth killing.
+      const pool = this.enemies.getChildren().filter(o => o.active)
+        .concat(this.asteroids.getChildren().filter(o => o.active));
+      let best = null, bestScore = -1;
+      pool.forEach(c => {
+        let score = 0;
+        pool.forEach(o => {
+          if (Phaser.Math.Distance.Between(c.x, c.y, o.x, o.y) <= radius) {
+            score += this.enemies.contains(o) ? 2 : 1;
+          }
+        });
+        if (score > bestScore) { bestScore = score; best = c; }
       });
-      if (score > bestScore) { bestScore = score; best = c; }
-    });
-    // a small jitter keeps repeated strikes from stacking on one pixel
-    const x = Phaser.Math.Clamp((best ? best.x : RNG.between(60, w - 60))
-      + RNG.between(-12, 12), 30, w - 30);
-    const y = Phaser.Math.Clamp((best ? best.y : RNG.between(60, h - 60))
-      + RNG.between(-12, 12), 30, h - 30);
+      // a small jitter keeps repeated strikes from stacking on one pixel
+      px = (best ? best.x : RNG.between(60, w - 60)) + RNG.between(-12, 12);
+      py = (best ? best.y : RNG.between(60, h - 60)) + RNG.between(-12, 12);
+    }
+    // An ordered strike is honoured exactly — no jitter. Clamping keeps a
+    // click near the edge (or an evolved twin's outward offset) on the field
+    // instead of dropping a rock into the margin.
+    const x = Phaser.Math.Clamp(px, 30, w - 30);
+    const y = Phaser.Math.Clamp(py, 30, h - 30);
 
     // ASTRONOMIC's rate bonus pulls the rock down faster: the same ascendancy
     // that shortens the cooldown shortens the fall, so a fast build isn't

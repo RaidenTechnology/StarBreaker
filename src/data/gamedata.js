@@ -1222,7 +1222,7 @@ const VOID_WEAPONS = {
   meteor: { name: 'ASTRONOMIC WANDERER', evoName: 'ASTRONOMIC HUNTER', price: 80, color: 0xff8830,
             cd: 1000, delay: 2000, radius: 90, evoRadius: 120, base: 20, perLv: 6,
             defHp: 0.25, guestRevive: true,
-            desc: 'meteor strikes + radiation melt\nEVO: twin meteors, bigger\n'
+            desc: 'CLICK/TAP to strike + radiation melt\nEVO: twin meteors, bigger\n'
               + 'REBIRTH: full-HP revive if a Guest kills you · +25% max HP' }
 };
 const VOID_EVO_POWER = 2000;
