@@ -108,6 +108,74 @@ const SKILLS = [
   { id: 'vw_meteor',     tier: 15, col: 0,  name: 'METEOR ATTUNEMENT', desc: '+15% ASTRONOMIC dmg / lv',  reqBroken: 1800, costs: [700000, 1600000, 3500000], reqVoid: 'meteor' }
 ];
 
+// ---------- materials & crafting ----------
+// Everything in this game was a currency; nothing was a THING you gathered.
+// Materials fix that, and each one comes from a DIFFERENT activity on
+// purpose — recipes mix them, so building anything good means you cannot
+// just farm the one loop you like. That is what makes crafting more than a
+// second shop.
+const MATERIALS = {
+  scrap:   { name: 'SCRAP',       css: '#9a9a9a', from: 'asteroids' },
+  alloy:   { name: 'ALLOY',       css: '#58d858', from: 'pirates' },
+  plating: { name: 'PLATING',     css: '#4a9df8', from: 'bosses' },
+  shard:   { name: 'VOID SHARD',  css: '#a85cf0', from: 'void guests' },
+  gold:    { name: 'STARGOLD',    css: '#f5c542', from: 'golden asteroids' }
+};
+
+const MAT_KEYS = Object.keys(MATERIALS);
+
+// how much a single kill of each kind yields
+const MAT_DROPS = {
+  asteroid: { scrap: [1, 2] },
+  golden:   { scrap: [2, 4], gold: [1, 2] },
+  pirate:   { alloy: [1, 2] },
+  boss:     { plating: [3, 6], alloy: [4, 8] },
+  guest:    { shard: [1, 3] }
+};
+
+// Recipes. Deliberately spread across systems the player already knows —
+// healing, shields, damage, reforges, rarity, the void economy, max hull —
+// so crafting reaches into the whole game rather than sitting in a corner.
+const RECIPES = [
+  { id: 'repair', name: 'REPAIR KIT', css: '#58d858',
+    cost: { scrap: 15 }, desc: 'restore 50% of your hull' },
+  { id: 'shield', name: 'SHIELD CELL', css: '#35e0d0',
+    cost: { scrap: 20, alloy: 8 }, desc: 'a forcefield, up right now' },
+  { id: 'overcharge', name: 'OVERCHARGE CELL', css: '#e3242b',
+    cost: { alloy: 12, plating: 4 }, desc: '+50% damage for 30s' },
+  { id: 'catalyst', name: 'RARITY CATALYST', css: '#f060a8',
+    cost: { scrap: 30, alloy: 20, plating: 8 }, desc: '+1 rarity on the active weapon' },
+  { id: 'hullplate', name: 'HULL PLATE', css: '#4a9df8',
+    cost: { scrap: 40, plating: 10 }, desc: 'permanent +25 max HP' },
+  { id: 'siphon', name: 'VOID SIPHON', css: '#a85cf0',
+    cost: { shard: 10, gold: 5 }, desc: '+40 void credits' },
+  { id: 'stone', name: 'REFORGE STONE', css: '#d0b0f0',
+    cost: { alloy: 25, plating: 6, shard: 4, gold: 2 },
+    desc: 'roll a STONE reforge onto the active weapon' }
+];
+
+const CRAFT_BUFF_MS = 30000;      // OVERCHARGE CELL duration
+const CRAFT_BUFF_DMG = 0.50;
+
+function matCount(run, key) {
+  return (run.mats || {})[key] || 0;
+}
+
+function canCraft(run, recipe) {
+  return Object.keys(recipe.cost).every(k => matCount(run, k) >= recipe.cost[k]);
+}
+
+function payCraft(run, recipe) {
+  if (!run.mats) run.mats = {};
+  Object.keys(recipe.cost).forEach(k => { run.mats[k] -= recipe.cost[k]; });
+}
+
+// OVERCHARGE runs on wall-clock time so it survives a save/load and needs no
+// scene reference — damageMult can read it from anywhere.
+function craftBuffActive(run) {
+  return Date.now() < (run.buffUntil || 0);
+}
+
 // ---------- armour ----------
 // Four slots, each holding { rarity, level, mod } or null. The pilot rig in
 // GameScene draws one layer per slot, tinted by the piece's rarity, so gear
@@ -641,6 +709,8 @@ function baseRun() {
     tempDef: 0,                // transient defense from void abilities
     spec: null,                // doctrine, chosen once at floor 5
     armour: { helm: null, chest: null, legs: null, boots: null },
+    mats: {},                  // crafting materials, gathered per activity
+    buffUntil: 0,              // OVERCHARGE CELL expiry (wall clock)
     hp: 100,
     difficulty: 0,             // ascension tier (VERY EASY → … → NIGHTMARE+)
     shipTier: 0,               // rarity tier of the hull
@@ -1176,6 +1246,7 @@ function damageMult(run, weaponType) {
   }
   m *= 1 + (run.dmgBonus || 0);
   m *= specDmgMult(run);                                    // GUNSLINGER doctrine
+  if (craftBuffActive(run)) m *= 1 + CRAFT_BUFF_DMG;        // OVERCHARGE CELL
   if (run.turret) m *= 1 + (TURRETS[run.turret - 1].dmg || 0);
   return m;
 }

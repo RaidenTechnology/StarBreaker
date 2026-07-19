@@ -181,6 +181,7 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-SPACE', () => this.activateHyper());
     this.input.keyboard.on('keydown-Y', () => this.openOverlay('Turrets'));
     this.input.keyboard.on('keydown-G', () => this.openOverlay('Armoury'));
+    this.input.keyboard.on('keydown-X', () => this.openOverlay('Craft'));
     this.input.keyboard.on('keydown-Q', () => this.castShockwave());
     this.input.keyboard.on('keydown-F', () => this.castOrbital());
     this.input.keyboard.on('keydown-V', () => this.openOverlay('VoidShop'));
@@ -702,6 +703,26 @@ class GameScene extends Phaser.Scene {
     else RNG.clear();
   }
 
+  // Materials drop from the activity that earns them — see MAT_DROPS. One
+  // funnel so every source rolls, banks and announces the same way.
+  dropMats(kind, x, y) {
+    const table = MAT_DROPS[kind];
+    if (!table) return;
+    if (!this.run.mats) this.run.mats = {};
+    const parts = [];
+    Object.keys(table).forEach(key => {
+      const [lo, hi] = table[key];
+      const n = RNG.between(lo, hi);
+      if (n <= 0) return;
+      this.run.mats[key] = (this.run.mats[key] || 0) + n;
+      parts.push('+' + n + ' ' + MATERIALS[key].name);
+    });
+    // only announce the rare stuff — a popup per rock would bury the screen
+    if (parts.length && (kind === 'boss' || kind === 'golden' || kind === 'guest')) {
+      this.popup(x, y - 14, parts.join('  '), MATERIALS[Object.keys(table)[0]].css);
+    }
+  }
+
   // kills are counted twice: `kills` is the run-long collection counter,
   // `lifeKills` resets with the ship and feeds the wreck screen
   countKill(boss) {
@@ -890,6 +911,7 @@ class GameScene extends Phaser.Scene {
       const evMult = this.run.floorEvent === 'meteor' ? 2 : 1;
       const reward = Math.round(a.reward * creditMult(this.run) * evMult * (a.golden ? 5 : 1));
       this.award(reward);
+      this.dropMats(a.golden ? 'golden' : 'asteroid', a.x, a.y);
       this.run.broken++;
       this.run.totalBroken++;
       this.addXp(3);
@@ -1005,6 +1027,7 @@ class GameScene extends Phaser.Scene {
         this.run.spearStacks = (this.run.spearStacks || 0) + 1;
         this.popup(e.x, e.y - 36, 'SPEAR ' + this.run.spearStacks, '#a85cf0');
       }
+      this.dropMats('guest', e.x, e.y);
       this.countKill();
       this.addXp(8);
       this.announceCollections();
@@ -1020,6 +1043,7 @@ class GameScene extends Phaser.Scene {
     }
     if (this.run.floorEvent === 'horde') reward = Math.round(reward * 2.5);
     this.award(reward);
+    this.dropMats('pirate', e.x, e.y);
     this.countKill();
     this.addXp(6);
     this.announceCollections();
@@ -1812,6 +1836,7 @@ class GameScene extends Phaser.Scene {
     this.award(reward, elite ? 'bounty' : 'normal');
     this.run.bossKills = (this.run.bossKills || 0) + 1;
     this.countKill(true);
+    this.dropMats('boss', b.x, b.y);   // bx/by are declared further down
     // THE VOID PATRON pays a VOID credit jackpot on top
     if (b.voidBoss) {
       this.run.voidCredits = (this.run.voidCredits || 0) + 150;
