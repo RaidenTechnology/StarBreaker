@@ -226,8 +226,11 @@ function armourStoneKeys() {
   return Object.keys(ARMOUR_REFORGES).filter(k => ARMOUR_REFORGES[k].stone);
 }
 
-function rollArmourReforge() {
-  return RNG.pick(rollableArmourReforges());
+// same no-repeat rule as weapon reforges — see rollReforge
+function rollArmourReforge(avoid) {
+  const pool = rollableArmourReforges();
+  const fresh = pool.filter(k => k !== avoid);
+  return RNG.pick(fresh.length ? fresh : pool);
 }
 
 // Armour rarity ceiling — its own ladder, unlocked in STAGE III of the tree
@@ -270,12 +273,20 @@ function armourReforgePrice(piece) {
   return Math.round(1500 * Math.pow(RARITIES[piece.rarity].mult, 1.6));
 }
 
+const ARMOUR_REROLL_COST = 400;
+
 function rollArmourOffers(n, run) {
   const cap = maxArmourRarity(run);
+  // Armour used to roll on FLAT rarity weights while weapons rolled with the
+  // LUCK boost applied (rollRarity). Since the low tiers dominate that table,
+  // the shelf stayed COMMON/UNCOMMON for an entire run however much LUCK you
+  // bought — the armour ceiling you unlocked in the tree was reachable in
+  // theory and never in practice. Armour gets the same boost now, still
+  // clipped to its own ceiling so it can't outrun the skill tree.
+  const boost = 1 + 0.25 * (luckLevel(run) || 0);
   return Array.from({ length: n }, () => {
     const slot = RNG.pick(PILOT_SLOTS);
-    // weighted like weapons, clipped to the armour ceiling
-    const weights = RARITIES.map((r, i) => (i > cap ? 0 : r.weight));
+    const weights = RARITIES.map((r, i) => (i > cap ? 0 : r.weight * Math.pow(boost, i)));
     const total = weights.reduce((s, w) => s + w, 0);
     let roll = RNG.rand() * total, rarity = 0;
     for (let i = 0; i < weights.length; i++) {
@@ -828,8 +839,14 @@ function reforgePrice(w) {
   return Math.round(80 * RARITIES[w.rarity].mult * (1 + 0.15 * w.level));
 }
 
-function rollReforge() {
-  return RNG.pick(rollableReforges());
+// Rerolling into the reforge you already have reads as a broken button, not
+// as bad luck — you paid and nothing changed. `avoid` drops the current one
+// from the pool so every reroll is a real change. It is only skipped when
+// there would be nothing left to roll.
+function rollReforge(avoid) {
+  const pool = rollableReforges();
+  const fresh = pool.filter(k => k !== avoid);
+  return RNG.pick(fresh.length ? fresh : pool);
 }
 
 // evolution: weapon at LV10+ paired with its signature skill transforms
@@ -944,6 +961,23 @@ function draftAvailable(run, d) {
 
 function draftCount(run, id) {
   return (run.draftPicks || {})[id] || 0;
+}
+
+// Whether a premium card is actually FIRING right now.
+//
+// draftAvailable gates whether a card can be OFFERED; it is not enough on its
+// own, because a pick is permanent while the armament that earns it is not.
+// Taking SOVEREIGN OF STILLNESS with the spear and then switching to another
+// void weapon — or dropping the void loadout entirely — used to leave time
+// still stopping every 15 seconds for a weapon you no longer carried.
+//
+// A premium card now sleeps while its armament is unequipped and wakes when
+// you come back to it, so switching weapons switches which capstone is live.
+function premiumActive(run, id) {
+  if (!draftCount(run, id)) return false;
+  const d = draftById(id);
+  if (d && d.reqVoid && voidWeaponChosen(run) !== d.reqVoid) return false;
+  return true;
 }
 
 function draftXpNeeded(lv) {

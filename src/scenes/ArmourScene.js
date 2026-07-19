@@ -161,8 +161,21 @@ class ArmourScene extends Phaser.Scene {
 
   drawShelf(D) {
     const x = this.ox + 720;
-    D(this.add.text(x, 84, 'SUPPLY — restocks each floor', {
+    D(this.add.text(x - 90, 84, 'SUPPLY — restocks each floor', {
       fontFamily: 'monospace', fontSize: '13px', color: '#888888', fontStyle: 'bold'
+    }).setOrigin(0.5));
+
+    // Waiting a whole floor for a shelf that might roll the same tiers again
+    // left nothing to do about a bad restock. Paying to reroll gives the
+    // credits a use between floors, like the Supply Station's own reroll.
+    const canAfford = this.run.credits >= ARMOUR_REROLL_COST;
+    const rr = D(this.add.rectangle(x + 130, 84, 160, 26, 0x111111)
+      .setStrokeStyle(1, canAfford ? 0xf5c542 : 0x555555)
+      .setInteractive({ useHandCursor: true }));
+    rr.on('pointerup', () => this.rerollShelf());
+    D(this.add.text(x + 130, 84, 'REROLL  CR ' + fmtCr(ARMOUR_REROLL_COST), {
+      fontFamily: 'monospace', fontSize: '12px',
+      color: canAfford ? '#f5c542' : '#666666', fontStyle: 'bold'
     }).setOrigin(0.5));
 
     this.offers().forEach((o, i) => {
@@ -235,13 +248,21 @@ class ArmourScene extends Phaser.Scene {
     this.after();
   }
 
+  rerollShelf() {
+    if (this.run.credits < ARMOUR_REROLL_COST) { this.deny(); return; }
+    this.run.credits -= ARMOUR_REROLL_COST;
+    this.registry.set('armourOffers', rollArmourOffers(4, this.run));
+    Sfx.buy();
+    this.after();
+  }
+
   reforge(slot) {
     const p = equippedPiece(this.run, slot);
     if (!p) return;
     const cost = armourReforgePrice(p);
     if (this.run.credits < cost) { this.deny(); return; }
     this.run.credits -= cost;
-    p.mod = rollArmourReforge();
+    p.mod = rollArmourReforge(p.mod);
     Sfx.buy();
     this.after();
   }

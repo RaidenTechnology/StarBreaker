@@ -227,7 +227,7 @@ class ShopScene extends Phaser.Scene {
     const cost = reforgePrice(wpn);
     if (this.run.credits < cost) { this.deny(); return; }
     this.run.credits -= cost;
-    wpn.mod = rollReforge();
+    wpn.mod = rollReforge(wpn.mod);
     Sfx.buy();
     this.refresh();
   }
@@ -241,14 +241,12 @@ class ShopScene extends Phaser.Scene {
   // own panel now: it costs nothing when closed and takes any number of stones.
   drawStoneRow(D, ux, currentMod) {
     const n = stoneReforges().length;
-    const owned = currentMod && REFORGES[currentMod] && REFORGES[currentMod].stone;
     const strip = D(this.add.rectangle(ux, 286, 350, 16, 0x1a1024)
       .setStrokeStyle(1, 0xa85cf0, 0.8)
       .setInteractive({ useHandCursor: true }));
     strip.on('pointerdown', () => this.openStones(currentMod));
     D(this.add.text(ux, 286,
-      owned ? '◈ ' + REFORGES[currentMod].name + ' EQUIPPED — change stone'
-            : '◈ VOID REFORGE STONES — ' + n + ' available', {
+      '◈ REFORGE CODEX — see every reforge (' + n + ' stones buyable)', {
         fontFamily: 'monospace', fontSize: '10px', color: '#d0b0f0', fontStyle: 'bold'
       }).setOrigin(0.5));
   }
@@ -264,22 +262,46 @@ class ShopScene extends Phaser.Scene {
 
     S(this.add.rectangle(w / 2, h / 2, w, h, 0x000000, 0.85)
       .setDepth(40).setInteractive()).on('pointerdown', () => this.closeStones());
-    S(this.add.rectangle(w / 2, h / 2, 620, 400, 0x120c18)
+    S(this.add.rectangle(w / 2, h / 2, 620, 480, 0x120c18)
       .setStrokeStyle(2, 0xa85cf0).setDepth(41).setInteractive());
-    S(this.add.text(w / 2, h / 2 - 172, 'VOID REFORGE STONES', {
+    S(this.add.text(w / 2, h / 2 - 212, 'REFORGE CODEX', {
       fontFamily: 'monospace', fontSize: '17px', color: '#a85cf0', fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(42));
-    S(this.add.text(w / 2, h / 2 - 152,
-      'chosen, not rolled · applies to your active weapon · VOID ' +
-      fmtCr(this.run.voidCredits || 0) + ' available', {
-        fontFamily: 'monospace', fontSize: '10px', color: '#777777'
-      }).setOrigin(0.5).setDepth(42));
+    S(this.add.text(w / 2, h / 2 - 193, 'every reforge in the game and exactly what it gives', {
+      fontFamily: 'monospace', fontSize: '10px', color: '#777777'
+    }).setOrigin(0.5).setDepth(42));
 
-    // two columns, so the panel grows downward rather than off the screen edge
+    // ---- the anvil pool: informational. You cannot pick these, but you can
+    // now at least see what you are gambling for before you pay.
+    S(this.add.text(w / 2, h / 2 - 168,
+      'ANVIL — REFORGE rolls one of these at random (never the one you have)', {
+        fontFamily: 'monospace', fontSize: '10px', color: '#888888', fontStyle: 'bold'
+      }).setOrigin(0.5).setDepth(42));
+    rollableReforges().forEach((key, i) => {
+      const r = REFORGES[key];
+      const col = i % 2, row = Math.floor(i / 2);
+      const x = w / 2 - 150 + col * 300, y = h / 2 - 132 + row * 40;
+      const has = currentMod === key;
+      S(this.add.rectangle(x, y, 288, 34, has ? 0x1c1228 : 0x141018)
+        .setStrokeStyle(1, has ? 0xa85cf0 : 0x3a3040).setDepth(42));
+      S(this.add.text(x - 130, y - 6, r.name + (has ? '  ✓' : ''), {
+        fontFamily: 'monospace', fontSize: '11px',
+        color: has ? '#a85cf0' : '#cccccc', fontStyle: 'bold'
+      }).setOrigin(0, 0.5).setDepth(43));
+      S(this.add.text(x - 130, y + 8, r.desc, {
+        fontFamily: 'monospace', fontSize: '10px', color: '#888888'
+      }).setOrigin(0, 0.5).setDepth(43));
+    });
+
+    // ---- the stones: bought outright with void credits
+    S(this.add.text(w / 2, h / 2 - 32,
+      'STONES — bought with VOID credits · you have ' + fmtCr(this.run.voidCredits || 0), {
+        fontFamily: 'monospace', fontSize: '10px', color: '#a85cf0', fontStyle: 'bold'
+      }).setOrigin(0.5).setDepth(42));
     stoneReforges().forEach((key, i) => {
       const r = REFORGES[key];
       const col = i % 2, row = Math.floor(i / 2);
-      const x = w / 2 - 150 + col * 300, y = h / 2 - 100 + row * 78;
+      const x = w / 2 - 150 + col * 300, y = h / 2 + 10 + row * 74;
       const has = currentMod === key;
       const afford = (this.run.voidCredits || 0) >= r.stone;
 
@@ -304,11 +326,11 @@ class ShopScene extends Phaser.Scene {
       }).setOrigin(0.5).setDepth(43));
     });
 
-    const close = S(this.add.rectangle(w / 2, h / 2 + 168, 160, 28, 0x1d1111)
+    const close = S(this.add.rectangle(w / 2, h / 2 + 210, 160, 24, 0x1d1111)
       .setStrokeStyle(1, 0xe3242b).setDepth(42)
       .setInteractive({ useHandCursor: true }));
     close.on('pointerdown', () => this.closeStones());
-    S(this.add.text(w / 2, h / 2 + 168, 'CLOSE', {
+    S(this.add.text(w / 2, h / 2 + 210, 'CLOSE', {
       fontFamily: 'monospace', fontSize: '12px', color: '#e3242b', fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(43));
   }
@@ -344,7 +366,7 @@ class ShopScene extends Phaser.Scene {
     const cost = voidReforgePrice(this.run);
     if (this.run.credits < cost) { this.deny(); return; }
     this.run.credits -= cost;
-    this.run.voidMod = rollReforge();
+    this.run.voidMod = rollReforge(this.run.voidMod);
     Sfx.buy();
     this.refresh();
   }
@@ -658,6 +680,14 @@ class ShopScene extends Phaser.Scene {
     D(this.add.text(ux + 115, 324, 'CR ' + fmtCr(reforgePrice(wpn)), {
       fontFamily: 'monospace', fontSize: '11px', color: '#f5c542'
     }).setOrigin(0.5));
+    // the void branch always showed what its reforge did; the slot-weapon
+    // branch showed only a name, so the effect was invisible where most
+    // players actually reforge
+    if (wpn.mod) {
+      D(this.add.text(ux + 115, 342, REFORGES[wpn.mod].desc, {
+        fontFamily: 'monospace', fontSize: '9px', color: '#cccccc'
+      }).setOrigin(0.5));
+    }
 
     this.drawStoneRow(D, ux, wpn.mod);
     }

@@ -37,6 +37,15 @@ class GameScene extends Phaser.Scene {
     this.ascending = false;
     this.lastShots = [];       // per-weapon fire cooldowns
 
+    // Phaser reuses the scene instance on restart, so this has to be cleared
+    // by hand: the delayedCall that ends a time stop dies with the old scene,
+    // but the flag survived it. Wrecking during a stop therefore carried a
+    // permanently-true timeStopped into the next floor — and since the hold
+    // pass pins every hostile body each frame, that floor never moved again.
+    this.timeStopped = false;
+    this.frozen = [];
+    this.nextTimeStop = 0;
+
     // active/passive skill state
     this.hyperUntil = 0;       // HYPER ASTRONIC active until
     this.hyperReadyAt = 0;     // cooldown gate
@@ -1270,7 +1279,7 @@ class GameScene extends Phaser.Scene {
 
     // SOVEREIGN OF STILLNESS: the time stop runs on its own cadence,
     // independent of the spear's swing rhythm
-    if (draftCount(this.run, 'p_spear') && time > (this.nextTimeStop || 0)) {
+    if (premiumActive(this.run, 'p_spear') && time > (this.nextTimeStop || 0)) {
       this.nextTimeStop = time + P_SPEAR_EVERY;
       this.castTimeStop();
     }
@@ -1428,31 +1437,49 @@ class GameScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '30px', color: '#a85cf0', fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(30);
 
-    // freeze everything on screen: store each body's velocity, zero it, and
-    // hand it back when the stop breaks
-    const frozen = [];
-    [this.enemies, this.asteroids, this.enemyBullets].forEach(grp => {
-      grp.getChildren().forEach(o => {
-        if (!o.active || !o.body) return;
-        frozen.push({ o, vx: o.body.velocity.x, vy: o.body.velocity.y, av: o.body.angularVelocity });
-        o.body.setVelocity(0, 0);
-        o.body.setAngularVelocity(0);
-        o.setTint(0x8899ff);
-      });
-    });
+    // The freeze list is built continuously by holdTimeStop(), not snapshotted
+    // here. A one-shot snapshot only ever caught what was already on screen, so
+    // an asteroid or a wave that spawned DURING the stop sailed straight through
+    // a stopped world — which is exactly when you are standing still and least
+    // able to dodge it.
+    this.frozen = [];
+    // Groups recycle sprites, so a plain "already held" flag would survive into
+    // the next stop and quietly skip that object. A per-cast token expires on
+    // its own instead.
+    this.tsToken = (this.tsToken || 0) + 1;
 
     this.time.delayedCall(P_SPEAR_FREEZE, () => {
       this.timeStopped = false;
       banner.destroy();
-      frozen.forEach(f => {
+      this.frozen.forEach(f => {
         if (!f.o.active || !f.o.body) return;
         f.o.body.setVelocity(f.vx, f.vy);
         f.o.body.setAngularVelocity(f.av);
         if (f.o.isGuest) f.o.setTint(VOID_GUESTS[f.o.voidClass].tint);
         else f.o.clearTint();
       });
+      this.frozen = [];
       if (this.gameOver) return;
       this.grantTempDef(P_SPEAR_DEF, P_SPEAR_DEF_MS, 'STILLNESS +' + P_SPEAR_DEF + '% DEF');
+    });
+  }
+
+  // Runs every frame while time is stopped. Anything that appears mid-stop is
+  // registered on sight (so it can be handed its velocity back later) and then
+  // pinned, which is what makes the stop hold for latecomers too.
+  holdTimeStop() {
+    [this.enemies, this.asteroids, this.enemyBullets].forEach(grp => {
+      grp.getChildren().forEach(o => {
+        if (!o.active || !o.body) return;
+        if (o.tsToken !== this.tsToken) {
+          o.tsToken = this.tsToken;
+          this.frozen.push({ o, vx: o.body.velocity.x, vy: o.body.velocity.y,
+                             av: o.body.angularVelocity });
+          o.setTint(0x8899ff);
+        }
+        o.body.setVelocity(0, 0);
+        o.body.setAngularVelocity(0);
+      });
     });
   }
 
@@ -1520,7 +1547,7 @@ class GameScene extends Phaser.Scene {
       if (struck) this.voidVampHeal(dmg, struck);
       // ASTRONOMIC JUDGEMENT: the impact site also takes an orbital strike,
       // and every kill that strike lands hardens the hull for a few seconds
-      if (draftCount(this.run, 'p_meteor')) {
+      if (premiumActive(this.run, 'p_meteor')) {
         this.castOrbital(x, y, true);
       }
       Sfx.explode();
@@ -2470,7 +2497,7 @@ class GameScene extends Phaser.Scene {
     this.asteroids.getChildren().slice().forEach(a => {
       if (a.active && Phaser.Math.Distance.Between(x, y, a.x, a.y) < radius + this.targetRadius(a)) this.damageAsteroid(a, dmg);
     });
-    if (killed && draftCount(this.run, 'p_meteor')) {
+    if (killed && premiumActive(this.run, 'p_meteor')) {
       this.grantTempDef(P_METEOR_DEF * killed, P_METEOR_DEF_MS,
         'JUDGEMENT +' + (P_METEOR_DEF * killed) + '% DEF');
     }
@@ -2997,13 +3024,9 @@ class GameScene extends Phaser.Scene {
     steer(this.petEnemyBullets, this.enemies);
     steer(this.petBullets, this.asteroids);
 
-    // frozen bullets stay frozen: the guidance pass below would otherwise
-    // re-accelerate every hostile round mid-stop
-    if (this.timeStopped) {
-      this.enemyBullets.getChildren().forEach(b => {
-        if (b.active && b.body) b.body.setVelocity(0, 0);
-      });
-    }
+    // Pin everything hostile, including whatever spawned since the last frame.
+    // This also keeps the guidance pass below from re-accelerating rounds.
+    if (this.timeStopped) this.holdTimeStop();
 
     // VERY HARD+: pirate fire is GUIDED — every hostile bullet curves at the ship
     if (!this.timeStopped && (this.run.difficulty || 0) >= BRUTAL_DIFF) {
@@ -3301,7 +3324,7 @@ class GameScene extends Phaser.Scene {
     // STORM CROWN: every enemy still carrying a charge feeds the wearer.
     // Recomputed each tick rather than latched, so the bonus falls away the
     // moment a shocked foe dies — killing your own batteries is the cost.
-    if (draftCount(this.run, 'p_light')) {
+    if (premiumActive(this.run, 'p_light')) {
       const shocked = this.shockedCount();
       const wantDef = P_LIGHT_DEF * shocked;
       if (wantDef !== (this.stormDef || 0)) {
