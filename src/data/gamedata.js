@@ -703,15 +703,36 @@ const REFORGES = {
   sharp:   { name: 'HOLLOWPOINT',  dmg: 1.15,             desc: '+15% damage' },
   rapid:   { name: 'OVERCLOCK',    rate: 0.87,            desc: '+15% fire rate' },
   heavy:   { name: 'SIEGEBREAKER', dmg: 1.30, rate: 1.15, desc: '+30% dmg, slower' },
-  vampire: { name: 'SANGUINE',     steal: true,           desc: 'lifesteal on hit' }
+  vampire: { name: 'SANGUINE',     steal: true,           desc: 'lifesteal on hit' },
+
+  // ---- STONE REFORGES ----
+  // SkyBlock's WITHERED and FABLED come from Reforge Stones (Wither Blood,
+  // Dragon Claw), not the anvil's random roll — they are bought, not gambled
+  // for. Here that means VOID credits and a dedicated button, and it means
+  // they must stay OUT of rollReforge's pool: two strictly-better rolls
+  // sitting in a uniform random table would just be free upgrades.
+  // WITHERED is the raw-damage king; FABLED trades some of that for crits.
+  withered: { name: 'WITHERED', dmg: 1.55, stone: 45,
+              desc: '+55% damage' },
+  fabled:   { name: 'FABLED',   dmg: 1.25, crit: 1.00, stone: 60,
+              desc: '+25% damage · +100% crit damage' }
 };
+
+// only anvil rolls — stone reforges are excluded, they have to be bought
+function rollableReforges() {
+  return Object.keys(REFORGES).filter(k => !REFORGES[k].stone);
+}
+
+function stoneReforges() {
+  return Object.keys(REFORGES).filter(k => REFORGES[k].stone);
+}
 
 function reforgePrice(w) {
   return Math.round(80 * RARITIES[w.rarity].mult * (1 + 0.15 * w.level));
 }
 
 function rollReforge() {
-  return RNG.pick(Object.keys(REFORGES));
+  return RNG.pick(rollableReforges());
 }
 
 // evolution: weapon at LV10+ paired with its signature skill transforms
@@ -1403,8 +1424,17 @@ function weaponStats(w) {
     iconKey: t.iconKey,
     pierce: (evo && w.type === 'railgun') ? 2 : 0,             // SEEKER LANCE
     poisonFree: !!(evo && w.type === 'smg'),                   // VENOM SPITTER
-    vamp: !!(mod && mod.steal)
+    vamp: !!(mod && mod.steal),
+    critBonus: (mod && mod.crit) || 0                          // FABLED
   };
+}
+
+// Crit damage multiplier. Crits were a hardcoded x2 (x3 with DEATH MATRIX);
+// FABLED is the first thing in the game that scales them, so the number now
+// lives in one place instead of being written into spawnBullet.
+function critMult(run, critBonus) {
+  const base = draftCount(run, 'e_crit') ? 3 : 2;
+  return base + (critBonus || 0);
 }
 
 // rarity price floors: legendary 5.000 / mythic 10.000 / unique 20.000

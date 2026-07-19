@@ -2240,11 +2240,12 @@ class GameScene extends Phaser.Scene {
       ws.bulletKey
     );
     b.setTint(ws.rarity.color).setRotation(ang).setDepth(4);
-    // DEATH MATRIX evolution: +15% crit rate and crits land for x3
+    // DEATH MATRIX evolution: +15% crit rate. FABLED adds crit DAMAGE on top.
     const evoCrit = draftCount(this.run, 'e_crit');
     if (Math.random() < 0.10 * draftCount(this.run, 'd_crit') + 0.15 * evoCrit) {
-      dmg *= evoCrit ? 3 : 2;
-      b.setScale(evoCrit ? 1.7 : 1.4);   // crits fly visibly bigger
+      const cm = critMult(this.run, ws.critBonus);
+      dmg *= cm;
+      b.setScale(1.2 + 0.18 * cm);       // a bigger crit flies visibly bigger
     }
     // BULLET MASS skill: bigger rounds (arcade body scales with the sprite)
     const bMass = 1 + 0.10 * skillLevel(this.run, 'bullet_size');

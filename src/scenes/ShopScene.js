@@ -229,6 +229,50 @@ class ShopScene extends Phaser.Scene {
     this.refresh();
   }
 
+  // The stone row sits under whichever armament panel is showing — slot
+  // weapons or the void loadout — since one table drives both.
+  drawStoneRow(D, ux, currentMod) {
+    stoneReforges().forEach((key, i) => {
+      const r = REFORGES[key];
+      const sx = ux - 90 + i * 205;
+      const owned = currentMod === key;
+      const afford = (this.run.voidCredits || 0) >= r.stone;
+      const btn = D(this.add.rectangle(sx, 366, 195, 38, 0x1a1024)
+        .setStrokeStyle(2, owned ? 0xa85cf0 : 0x6a4a8a, owned ? 1 : 0.8));
+      if (!owned) {
+        btn.setInteractive({ useHandCursor: true });
+        btn.on('pointerdown', () => this.buyStone(key));
+      }
+      D(this.add.text(sx, 357, r.name + (owned ? '  ✓' : ''), {
+        fontFamily: 'monospace', fontSize: '11px',
+        color: owned ? '#a85cf0' : '#d0b0f0', fontStyle: 'bold'
+      }).setOrigin(0.5));
+      D(this.add.text(sx, 374, owned ? r.desc : r.desc + '  ·  VOID ' + r.stone, {
+        fontFamily: 'monospace', fontSize: '9px',
+        color: owned ? '#888888' : (afford ? '#a85cf0' : '#666666')
+      }).setOrigin(0.5));
+    });
+  }
+
+  // stone reforges are deterministic: you buy the one you want, no gamble.
+  // Applies to the active slot weapon, or to the void armament when the
+  // slots are empty — the same table drives both.
+  buyStone(key) {
+    const r = REFORGES[key];
+    if ((this.run.voidCredits || 0) < r.stone) {
+      this.deny('NOT ENOUGH VOID CREDITS');
+      return;
+    }
+    const wpn = this.run.weapons[this.run.active];
+    if (!wpn && !voidWeaponChosen(this.run)) return;
+    this.run.voidCredits -= r.stone;
+    if (wpn) wpn.mod = key;
+    else this.run.voidMod = key;
+    Sfx.levelup();
+    this.cameras.main.flash(220, 168, 92, 240);
+    this.refresh();
+  }
+
   // reforge the equipped void armament — credits, not void credits
   buyVoidReforge() {
     if (!voidWeaponChosen(this.run)) return;
@@ -511,6 +555,7 @@ class ShopScene extends Phaser.Scene {
             fontFamily: 'monospace', fontSize: '9px', color: '#cccccc'
           }).setOrigin(0.5));
         }
+        this.drawStoneRow(D, ux, this.run.voidMod);
       }
     } else {
     const wpn = this.run.weapons[this.run.active];
@@ -548,6 +593,8 @@ class ShopScene extends Phaser.Scene {
     D(this.add.text(ux + 115, 324, 'CR ' + fmtCr(reforgePrice(wpn)), {
       fontFamily: 'monospace', fontSize: '11px', color: '#f5c542'
     }).setOrigin(0.5));
+
+    this.drawStoneRow(D, ux, wpn.mod);
     }
 
     // --- ship LEVEL: credit-bought, +10 HP / +5% DMG per level (like weapons)
