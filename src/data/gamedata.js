@@ -70,7 +70,7 @@ const SKILLS = [
   // tier 8
   { id: 'rarity_unique', tier: 8, col: -1, name: 'UNIQUE TECH',     desc: 'unlocks UNIQUE items',        reqBroken: 700, cost: 100000, req: 'rarity_mythic' },
   { id: 'armor',         tier: 8, col: 0,  name: 'ARMOR PLATING',   desc: '+3% damage reduction / lv',   reqBroken: 720, costs: [8000, 16000, 32000, 64000, 120000] },
-  { id: 'homing',        tier: 8, col: 1,  name: 'HOMING ROUNDS',   desc: 'bullets track enemies · -75% weapon damage', reqBroken: 750, cost: 100000, req: 'overdrive' },
+  { id: 'homing',        tier: 8, col: 1,  name: 'HOMING ROUNDS',   desc: 'bullets track enemies · -30% weapon damage', reqBroken: 750, cost: 100000, req: 'overdrive' },
   // tier 9
   { id: 'vitality',      tier: 9, col: -1, name: 'VITALITY',        desc: '+25 max HP / lv',             reqBroken: 820, costs: [10000, 20000, 40000, 80000, 150000], req: 'armor' },
   { id: 'multishot',     tier: 9, col: 0,  name: 'TRIPLE TRIGGER',  desc: 'fire ALL weapon slots at once · -60% fire rate', reqBroken: 900, cost: 150000, req: 'overdrive' },
@@ -434,7 +434,15 @@ const SHOCKWAVE_CD = 60000;
 // buys its power with the stat it makes irrelevant: firing every slot at once
 // costs cadence, and never having to aim costs damage.
 const MULTISHOT_RATE_PENALTY = 0.60;   // -60% fire rate while TRIPLE TRIGGER is on
-const HOMING_DMG_PENALTY = 0.75;       // -75% weapon damage while HOMING is on
+// HOMING's tax was set at -75%, which made it not a trade but a trap — and a
+// MANDATORY one, because HOMING is also the railgun's evolution requirement
+// (see EVOLUTIONS). Buying the node to unlock SEEKER LANCE therefore took a
+// maxed UNIQUE railgun from ~51k DPS to ~24k: the reward for finishing an
+// evolution chain was less than half the damage you started with, and there
+// was no way to get the evolution without paying it. At -30% the evolution's
+// x1.6 clears the tax (~67k, a real upgrade) while never having to aim still
+// costs something on its own.
+const HOMING_DMG_PENALTY = 0.30;       // -30% weapon damage while HOMING is on
 
 function multishotRateMult(run) {
   return hasSkill(run, 'multishot') ? 1 / (1 - MULTISHOT_RATE_PENALTY) : 1;
@@ -547,6 +555,7 @@ function anchoredBossHp(rawHp, mine, run, minSecs, maxSecs, capped) {
 // which is the whole point. It costs an attentive player nothing and makes
 // leaving the keyboard fatal.
 const AFK_GRACE_MS = 10000;      // free idle time before the sky opens
+const AFK_REENTRY_MS = 2500;     // beat to re-orient after an overlay closes
 const AFK_STRIKE_FIRST = 1600;   // gap between the first strikes
 const AFK_STRIKE_MIN = 500;      // gap it tightens to
 const AFK_STRIKE_RAMP = 0.88;    // each strike shortens the next by this much
@@ -947,14 +956,23 @@ const REFORGES = {
   // CATACLYSM leads on the damage stat outright. The other three each buy a
   // different multiplier, so they only overtake it inside a build that
   // commits to that multiplier — which is what keeps all four alive.
-  withered: { name: 'CATACLYSM', dmg: 1.75, stone: 55,
-              desc: '+75% damage' },
-  fabled:   { name: 'STARFALL',  dmg: 1.30, crit: 1.00, stone: 60,
-              desc: '+30% damage · +100% crit damage' },
-  spiritual: { name: 'SOULBRAND', dmg: 1.25, critChance: 0.20, stone: 65,
-              desc: '+25% damage · +20% crit chance' },
-  heroic:   { name: 'ARCHON',    dmg: 1.20, power: 0.50, stone: 70,
-              desc: '+20% damage · +50% ability damage' }
+  //
+  // That was the intent and the table did the opposite. Measured on a maxed
+  // evolved UNIQUE railgun in a crit-maxed build, effective DPS came out
+  // CATACLYSM 1871 · SOULBRAND 1670 · STARFALL 1650 · ARCHON 1283 — the
+  // strongest stone was also the CHEAPEST, and the 70-credit one was last by a
+  // wide margin. Nothing "only overtook it": the shop was a straight line with
+  // the best pick at the front. The price ladder now runs the other way round
+  // (ARCHON cheapest, CATACLYSM dearest) and the specialists' own multipliers
+  // are big enough to actually earn the swap once a build commits to them.
+  withered: { name: 'CATACLYSM', dmg: 1.60, stone: 70,
+              desc: '+60% damage' },
+  fabled:   { name: 'STARFALL',  dmg: 1.30, crit: 1.40, stone: 60,
+              desc: '+30% damage · +140% crit damage' },
+  spiritual: { name: 'SOULBRAND', dmg: 1.20, critChance: 0.32, stone: 60,
+              desc: '+20% damage · +32% crit chance' },
+  heroic:   { name: 'ARCHON',    dmg: 1.20, power: 0.90, stone: 50,
+              desc: '+20% damage · +90% ability damage' }
 };
 
 // only anvil rolls — stone reforges are excluded, they have to be bought
@@ -1171,6 +1189,18 @@ const VOID_EXCHANGE = { vc: 10, cr: 25000 };    // credit exchange rate
 // bought and leveled with VOID credits only. POWER = level x100; at POWER 2000
 // (LV20) the weapon EVOLVES into its final form. They out-damage slot weapons
 // on purpose: this is the event's endgame chase gear.
+//
+// The three are meant to be a CHOICE, and for a long time they were not.
+// Measured at LV20 on floor 29 NIGHTMARE against a maxed evolved UNIQUE
+// railgun, the arsenal read 13.6x / 19.4x / 70.5x — the meteor was five times
+// the spear, so "exclusive pick" had exactly one right answer. It earned that
+// by stacking three separate advantages: the highest per-level damage, the
+// shortest cooldown, AND an evolution that simply fires the whole payload
+// twice. The evolved twin now SPLITS the payload the way the light waves
+// always have (see castVoidMeteor) and its per-level damage comes down to
+// match; the spear, the slowest and the only one that pays its wielder in
+// armour, gets a shorter swing instead. With the ascendancy cap above they
+// land at roughly 2x / 2.3x / 3x a maxed gun — ahead, and worth arguing over.
 // each weapon also carries a passive defensive trait that only matters
 // against Guests of the Void — the event's own threat, answered by the
 // event's own gear:
@@ -1180,7 +1210,7 @@ const VOID_EXCHANGE = { vc: 10, cr: 25000 };    // credit exchange rate
 // defHp is a permanent %max-HP bonus, all three, applied while equipped.
 const VOID_WEAPONS = {
   spear:  { name: 'VOID SPEAR', evoName: 'VOID SOVEREIGN', price: 40, color: 0xa85cf0,
-            cd: 2000, arc: 120, evoArc: 360, range: 240, base: 14, perLv: 7,
+            cd: 1600, arc: 120, evoArc: 360, range: 240, base: 14, perLv: 7,
             defHp: 0.30, ward: true,
             desc: '120° cone slash every 2s\nEVO: full-circle sweep\n'
               + 'WARD: blocks the next Guest hit (2s cd) · +30% max HP' },
@@ -1190,7 +1220,7 @@ const VOID_WEAPONS = {
             desc: '4 light waves / second\nEVO: every 5th volley rings 360°\n'
               + '−50% dmg taken from Guests · +45% max HP' },
   meteor: { name: 'ASTRONOMIC WANDERER', evoName: 'ASTRONOMIC HUNTER', price: 80, color: 0xff8830,
-            cd: 1000, delay: 2000, radius: 90, evoRadius: 120, base: 20, perLv: 9,
+            cd: 1000, delay: 2000, radius: 90, evoRadius: 120, base: 20, perLv: 6,
             defHp: 0.25, guestRevive: true,
             desc: 'meteor strikes + radiation melt\nEVO: twin meteors, bigger\n'
               + 'REBIRTH: full-HP revive if a Guest kills you · +25% max HP' }
@@ -1244,6 +1274,15 @@ const VOID_ASCEND_RATE = 0.15;
 // Cadence is capped instead, so the arsenal gets heavier rather than faster.
 const VOID_ASCEND_RATE_CAP = 1.5;   // floors can at most halve-ish the cooldown
 const VOID_CD_FLOOR = 0.45;         // hard bound: never faster than ~2.2x base
+// Cadence was capped and damage deliberately was not — and uncapped compounding
+// is what a 1.15 base does over 28 floors: x50.1 at floor 29, on top of every
+// other multiplier the arsenal already shares with the guns. Measured against a
+// fully-maxed evolved UNIQUE railgun on that floor, the void loadout ran
+// 13.6x (spear) to 70.5x (meteor) its output — not "endgame chase gear", a
+// different game, and the reason a parked ship cleared floors on its own.
+// Capped, the arsenal still carries a run (a flat x6 no gun ladder matches)
+// without erasing the one it rides alongside.
+const VOID_ASCEND_DMG_CAP = 6;
 
 // floors of compounding earned so far (0 below HARD)
 function voidAscendFloors(run) {
@@ -1252,7 +1291,8 @@ function voidAscendFloors(run) {
 }
 
 function voidAscendDmgMult(run) {
-  return Math.pow(1 + VOID_ASCEND_DMG, voidAscendFloors(run));
+  return Math.min(VOID_ASCEND_DMG_CAP,
+    Math.pow(1 + VOID_ASCEND_DMG, voidAscendFloors(run)));
 }
 
 // Void armaments are ABILITIES, not guns: they fire themselves on a cooldown

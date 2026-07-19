@@ -236,10 +236,19 @@ class GameScene extends Phaser.Scene {
     this.events.off('resume');
     this.events.on('resume', () => {
       this.run = this.registry.get('run');
-      // The scene clock is frozen while an overlay is up, but a long shop trip
-      // would still leave a stale idle timestamp — without this you would walk
-      // out of the Armoury straight into a bombardment you had no warning of.
-      this.wakeFromIdle(this.time.now);
+      // This used to be a full wakeFromIdle, on the theory that a long shop
+      // trip leaves a stale idle timestamp. It does not: the scene clock is
+      // FROZEN while an overlay is up, so the timestamp comes back exactly as
+      // honest as it went in — and clearing it handed out a fresh ten-second
+      // grace every time any overlay opened and closed. The level-up draft
+      // does that ON ITS OWN, with no input at all, roughly every few seconds
+      // in a built run. Measured on a parked ship at floor 29 NIGHTMARE: the
+      // idle timer was reset seventeen times in two and a half minutes and the
+      // bombardment fired exactly zero strikes. That is the whole reason the
+      // anti-idle system did not work.
+      // Only guarantee a beat to re-orient — never extend the grace, and never
+      // reset the escalation. Moving still clears both, which is the answer.
+      this.regrace(this.time.now);
       // clear any touch state the overlay interrupted mid-gesture — a stuck
       // joystick or armed targeting would eat the first tap after the menu
       if (window.IS_TOUCH) this.releaseJoystick();
@@ -870,11 +879,16 @@ class GameScene extends Phaser.Scene {
     if (!key) return 0;
     const s = VOID_WEAPONS[key];
     const dmg = voidWpnDmg(this.run, key);
-    if (key === 'meteor') {
-      const evolved = voidWpnPower(voidWpnLevel(this.run, key)) >= VOID_EVO_POWER;
-      return dmg * (1000 / s.cd) * (evolved ? 2 : 1);
-    }
-    return dmg * (1000 / s.cd);   // spear: one slash per cd · light: full wave-set per cd
+    // The ASCENDED cooldown, not the printed one. Reading s.cd here made the
+    // anchor believe the arsenal fired at its floor-1 cadence forever, and
+    // past HARD every floor shortens it — by floor 29 the real gap is half
+    // what this reported. Enemy HP was sized to a number the player had long
+    // since doubled, so the TTK_MIN rail that guarantees half a second on a
+    // pirate quietly bound at a quarter of one.
+    // Payload is one full cast either way: the light splits itself across its
+    // waves and the evolved meteor now splits across its twin, so neither
+    // multiplies the total.
+    return dmg * (1000 / voidAscendCd(this.run, s.cd));
   }
 
   // ---------- asteroids ----------
@@ -1366,7 +1380,13 @@ class GameScene extends Phaser.Scene {
   // fall for 2s, then blast + irradiate. Evolved: twin strikes, bigger rock.
   castVoidMeteor() {
     const evolved = voidWpnPower(voidWpnLevel(this.run, 'meteor')) >= VOID_EVO_POWER;
-    for (let i = 0; i < (evolved ? 2 : 1); i++) this.callMeteor(evolved);
+    // The twin strike SPLITS the volley, it does not duplicate it — same rule
+    // castVoidLight has always followed for its waves. Evolving used to double
+    // the meteor's raw output for free, which is most of how it ended up five
+    // times the spear. Two bigger rocks covering two clusters is the upgrade;
+    // the extra damage is not.
+    const shots = evolved ? 2 : 1;
+    for (let i = 0; i < shots; i++) this.callMeteor(evolved, shots);
   }
 
   // a target's own body reaches this far past its center point — used so
@@ -1443,6 +1463,21 @@ class GameScene extends Phaser.Scene {
     this.lastInputAt = time;
     this.afkStrikes = 0;
     this.nextAfkStrike = 0;
+    if (this.afkBanner) { this.afkBanner.destroy(); this.afkBanner = null; }
+  }
+
+  // Closing an overlay is not evidence anyone is at the keyboard, so it must
+  // not clear the idle clock — but landing a strike in the frame the menu
+  // disappears is not fair either. This only ever pushes the clock FORWARD to
+  // leave AFK_REENTRY_MS of breathing room, so an already-idle ship gets its
+  // beat and nothing more. The strike counter is deliberately left alone: a
+  // player who ignores that beat should meet the bombardment where it was.
+  regrace(time) {
+    const floor = time - AFK_GRACE_MS + AFK_REENTRY_MS;
+    if ((this.lastInputAt || 0) < floor) this.lastInputAt = floor;
+    if (this.nextAfkStrike && this.nextAfkStrike < time + AFK_REENTRY_MS) {
+      this.nextAfkStrike = time + AFK_REENTRY_MS;
+    }
     if (this.afkBanner) { this.afkBanner.destroy(); this.afkBanner = null; }
   }
 
@@ -1633,7 +1668,7 @@ class GameScene extends Phaser.Scene {
     });
   }
 
-  callMeteor(evolved) {
+  callMeteor(evolved, shots) {
     const s = VOID_WEAPONS.meteor;
     const w = this.scale.width, h = this.scale.height;
     const radius = evolved ? s.evoRadius : s.radius;
@@ -1676,7 +1711,7 @@ class GameScene extends Phaser.Scene {
       if (this.gameOver) return;
       this.explode(x, y, 24, [0xff8830, 0xa85cf0, 0xf5c542]);
       this.quake(120, 0.004);
-      const dmg = voidWpnDmg(this.run, 'meteor');
+      const dmg = voidWpnDmg(this.run, 'meteor') / Math.max(1, shots || 1);
       // the target's edge only needs to clip the blast, not its center
       this.asteroids.getChildren().slice().forEach(a => {
         if (a.active && Phaser.Math.Distance.Between(x, y, a.x, a.y) < radius + this.targetRadius(a)) {
@@ -3093,15 +3128,27 @@ class GameScene extends Phaser.Scene {
   voidBurst(x, y, scale) {
     const s = scale || 1;
     const core = this.add.circle(x, y, 6 * s, 0x2a0f3e).setDepth(9);
-    const ring = this.add.circle(x, y, 8 * s).setDepth(9)
-      .setStrokeStyle(3, 0xd070ff, 1).setFillStyle();   // stroke only — no white disc
-    this.tweens.add({ targets: ring, radius: 46 * s, alpha: 0, duration: 380 });
+    // Grown by SCALE, not by radius. Tweening `radius` writes through an Arc's
+    // geometry, and a destroyed Arc has none — if anything retires the ring
+    // before its 380ms are up, every later frame throws
+    // "Cannot set properties of null" out of the tween manager, and the tween
+    // is never collected so it throws again forever. Observed live: 332 dead
+    // tweens and an exception on every single frame. `scale` and `alpha` are
+    // plain GameObject properties and are inert on a destroyed target, so the
+    // same early destroy is now silent.
+    const ring = this.add.circle(x, y, 46 * s).setDepth(9)
+      .setStrokeStyle(3, 0xd070ff, 1).setFillStyle()   // stroke only — no white disc
+      .setScale(8 / 46);
+    this.tweens.add({ targets: ring, scale: 1, alpha: 0, duration: 380 });
     this.tweens.add({ targets: core, scale: 2.4, alpha: 0, duration: 300 });
     // Cleanup is a timer, not the tweens' onComplete. Guests die in bursts, so
     // two survivors per kill would accumulate exactly the way the note on
     // explode() warns emitters do. A timer collects them even if a tween is
     // interrupted, cancelled, or never completes.
-    this.time.delayedCall(450, () => { ring.destroy(); core.destroy(); });
+    this.time.delayedCall(450, () => {
+      this.tweens.killTweensOf([ring, core]);   // nothing left holding a dead target
+      ring.destroy(); core.destroy();
+    });
     this.explode(x, y, Math.round(22 * s), [0xa85cf0, 0xd070ff, 0x7a2fc0, 0x2a0f3e]);
   }
 
