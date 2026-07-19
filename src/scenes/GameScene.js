@@ -67,6 +67,7 @@ class GameScene extends Phaser.Scene {
     this.nextSaveAt = 0;       // localStorage save throttle
     this.lastStandUsed = false; // LAST STAND reprieve, one per floor
     this.dmgLog = { rock: [], pirate: [], boss: [] };  // measured throughput
+    this.sweepGfx = null;       // reused void-sweep graphics (see voidSweep)
     this.seedFloor();          // daily: pin this floor's rolls to the day
 
     this.drawSpace();
@@ -1495,8 +1496,13 @@ class GameScene extends Phaser.Scene {
     const s = VOID_WEAPONS.spear;
     const evolved = voidWpnPower(voidWpnLevel(this.run, 'spear')) >= VOID_EVO_POWER;
     const arc = (evolved ? s.evoArc : s.arc) * Math.PI / 180;
+    // Same reused-graphic treatment as the light sweep: SIDE CANNON chains the
+    // spear's cast too, so five identical cones were piling up per swing.
+    const cd = voidAscendCd(this.run, s.cd);
+    this.voidSweep('spear', aim, arc, s.range, s.color,
+      Math.max(110, Math.min(300, cd * 0.45)));
     this.coneBlast(this.ship.x, this.ship.y, aim, arc, s.range,
-      voidWpnDmg(this.run, 'spear'), s.color);
+      voidWpnDmg(this.run, 'spear'), s.color, false, { silent: true });
   }
 
   // LIGHT WANDERER → LIGHT MONARCH: staggered light waves; the evolved form
@@ -1508,11 +1514,26 @@ class GameScene extends Phaser.Scene {
     const ring = evolved && this.lightVolleys % 5 === 0;
     const arc = (ring ? s.evoArc : s.arc) * Math.PI / 180;
     const dmg = voidWpnDmg(this.run, 'light') / s.waves;
+    // ONE flash for the whole volley. Four filled sectors at four radii, each
+    // fading for a flat 300ms, drew a set of concentric arcs — and once
+    // ascension pulled the cooldown under that fade they stopped clearing
+    // between volleys, so the sweep became a permanent wifi symbol pasted over
+    // a third of the playfield (player screenshot, LIGHT WANDERER LV15). The
+    // waves still land as four separate damage ticks; they just do not each
+    // paint the screen.
+    const cd = voidAscendCd(this.run, s.cd);
+    // never outlive the gap to the next volley, whatever the fire rate
+    this.voidSweep('light', aim, arc, s.range, s.color,
+      Math.max(110, Math.min(260, cd * 0.45)));
+    // the stagger has to fit inside the cooldown too, or the tail of one volley
+    // is still landing when the next one starts
+    const gap = Math.min(120, cd / (s.waves + 1));
     for (let i = 0; i < s.waves; i++) {
-      this.time.delayedCall(i * 120, () => {
+      this.time.delayedCall(i * gap, () => {
         if (this.gameOver) return;
         this.coneBlast(this.ship.x, this.ship.y, aim, arc,
-          s.range * (0.7 + 0.1 * i), dmg, s.color, true);   // chain lightning
+          s.range * (0.7 + 0.1 * i), dmg, s.color, true,   // chain lightning
+          { silent: true });
       });
     }
   }
@@ -1545,8 +1566,33 @@ class GameScene extends Phaser.Scene {
     return (o.displayWidth || 0) / 2;
   }
 
-  // shared cone/circle AoE with a fading slice flash — arc >= 2π means a ring
-  coneBlast(x, y, aim, arc, range, dmg, color, chain) {
+  // ONE reused graphic for the light sweep, redrawn in place on every cast.
+  // Allocating a fresh flash per cast could not be bounded no matter how short
+  // the fade: SIDE CANNON runs the WHOLE cast up to five times per cooldown
+  // (see chain() in updateVoidWeapons) and ascension drives the cooldown under
+  // the fade, so they stacked — measured ten deep at LV15. Reusing one object
+  // makes "how many sweeps can be on screen" exactly one, at any fire rate.
+  voidSweep(key, aim, arc, range, color, fade) {
+    if (!this.sweepGfx) this.sweepGfx = {};
+    if (!this.sweepGfx[key] || !this.sweepGfx[key].scene) {
+      this.sweepGfx[key] = this.add.graphics().setDepth(5);
+    }
+    const g = this.sweepGfx[key];
+    this.tweens.killTweensOf(g);
+    g.clear();
+    g.setAlpha(1);
+    g.fillStyle(color, 0.20);
+    g.slice(this.ship.x, this.ship.y, range, aim - arc / 2, aim + arc / 2);
+    g.fillPath();
+    g.lineStyle(2, color, 0.8);
+    g.slice(this.ship.x, this.ship.y, range, aim - arc / 2, aim + arc / 2);
+    g.strokePath();
+    this.tweens.add({ targets: g, alpha: 0, duration: fade });
+  }
+
+  // The sweep graphic, on its own so a caller can draw ONE for a whole volley
+  // instead of one per damage tick.
+  sliceFlash(x, y, aim, arc, range, color, fade) {
     const g = this.add.graphics().setDepth(5);
     g.fillStyle(color, 0.20);
     g.slice(x, y, range, aim - arc / 2, aim + arc / 2);
@@ -1554,7 +1600,15 @@ class GameScene extends Phaser.Scene {
     g.lineStyle(2, color, 0.8);
     g.slice(x, y, range, aim - arc / 2, aim + arc / 2);
     g.strokePath();
-    this.tweens.add({ targets: g, alpha: 0, duration: 300, onComplete: () => g.destroy() });
+    this.tweens.add({ targets: g, alpha: 0, duration: fade || 300,
+      onComplete: () => g.destroy() });
+  }
+
+  // shared cone/circle AoE with a fading slice flash — arc >= 2π means a ring
+  coneBlast(x, y, aim, arc, range, dmg, color, chain, opts) {
+    const cfg = opts || {};
+    // `silent` lets a caller that draws its own sweep skip the per-call flash
+    if (!cfg.silent) this.sliceFlash(x, y, aim, arc, range, color, cfg.fade);
     const inside = o => {
       if (!o.active) return false;
       const dist = Phaser.Math.Distance.Between(x, y, o.x, o.y);

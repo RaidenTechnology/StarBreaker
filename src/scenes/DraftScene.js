@@ -81,6 +81,17 @@ class DraftScene extends Phaser.Scene {
   pick(d) {
     if (!this.run.draftPicks) this.run.draftPicks = {};
     this.run.draftPicks[d.id] = draftCount(this.run, d.id) + 1;
+    // The void capstones come as a SET. Only the armament you carry ever gets
+    // offered its own card, so reaching one meant the other two were unreachable
+    // for that run by construction; taking any of them now grants all three.
+    // They stay gated by what they hook into — JUDGEMENT needs a meteor to land
+    // and STORM CROWN needs a sweep to catch someone — so what this actually
+    // hands a light build is the spear's time stop, and the reverse.
+    if (d.premium) {
+      DRAFTS.forEach(o => {
+        if (o.premium) this.run.draftPicks[o.id] = Math.max(1, draftCount(this.run, o.id));
+      });
+    }
     if (d.id === 'd_maxhp') this.run.hp += 15;   // plating also heals on pickup
     // The draft freezes combat mid-fight. A bullet already in flight when the
     // overlay opened resolves the instant it closes, so players were dying to

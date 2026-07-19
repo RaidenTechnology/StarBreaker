@@ -1141,19 +1141,20 @@ function draftCount(run, id) {
 
 // Whether a premium card is actually FIRING right now.
 //
-// draftAvailable gates whether a card can be OFFERED; it is not enough on its
-// own, because a pick is permanent while the armament that earns it is not.
-// Taking SOVEREIGN OF STILLNESS with the spear and then switching to another
-// void weapon — or dropping the void loadout entirely — used to leave time
-// still stopping every 15 seconds for a weapon you no longer carried.
+// This used to sleep a capstone whose armament was unequipped, because a pick
+// is permanent while the weapon that earned it is not: taking SOVEREIGN OF
+// STILLNESS with the spear and then switching left time stopping every 15
+// seconds for a weapon you no longer carried, which read as a bug.
 //
-// A premium card now sleeps while its armament is unequipped and wakes when
-// you come back to it, so switching weapons switches which capstone is live.
+// The capstones are a SET now — taking one grants all three (DraftScene.pick),
+// since only the armament you carry is ever offered its own card and the other
+// two were therefore unreachable for that run by construction. So the gate is
+// gone deliberately, and what stops a capstone firing is the mechanic it hooks
+// into rather than a flag: no meteor lands, no JUDGEMENT; nothing is shocked,
+// no STORM CROWN. The spear's time stop is the one that carries across, which
+// is the actual gift here.
 function premiumActive(run, id) {
-  if (!draftCount(run, id)) return false;
-  const d = draftById(id);
-  if (d && d.reqVoid && voidWeaponChosen(run) !== d.reqVoid) return false;
-  return true;
+  return !!draftCount(run, id);
 }
 
 function draftXpNeeded(lv) {
