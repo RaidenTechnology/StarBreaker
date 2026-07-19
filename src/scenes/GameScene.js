@@ -959,6 +959,12 @@ class GameScene extends Phaser.Scene {
       // guests pay VOID credits only — regular credits never drop here
       const vc = Phaser.Math.Between(VOID_CREDIT_DROP[0], VOID_CREDIT_DROP[1]);
       this.run.voidCredits = (this.run.voidCredits || 0) + vc;
+      // VOID SPEAR feeds on the Void: every Guest it puts down is a
+      // permanent-for-this-life stack of armor and trigger speed
+      if (voidWeaponChosen(this.run) === 'spear') {
+        this.run.spearStacks = (this.run.spearStacks || 0) + 1;
+        this.popup(e.x, e.y - 36, 'SPEAR ' + this.run.spearStacks, '#a85cf0');
+      }
       this.countKill();
       this.addXp(8);
       this.announceCollections();
@@ -1191,6 +1197,13 @@ class GameScene extends Phaser.Scene {
       }
     };
 
+    // SOVEREIGN OF STILLNESS: the time stop runs on its own cadence,
+    // independent of the spear's swing rhythm
+    if (draftCount(this.run, 'p_spear') && time > (this.nextTimeStop || 0)) {
+      this.nextTimeStop = time + P_SPEAR_EVERY;
+      this.castTimeStop();
+    }
+
     // every cooldown runs through voidAscendCd — past HARD each floor makes
     // the whole void arsenal fire faster as well as hit harder
     if (vw.spear && time > (this.nextSpear || 0)) {
@@ -1229,7 +1242,7 @@ class GameScene extends Phaser.Scene {
       this.time.delayedCall(i * 120, () => {
         if (this.gameOver) return;
         this.coneBlast(this.ship.x, this.ship.y, aim, arc,
-          s.range * (0.7 + 0.1 * i), dmg, s.color);
+          s.range * (0.7 + 0.1 * i), dmg, s.color, true);   // chain lightning
       });
     }
   }
@@ -1248,7 +1261,7 @@ class GameScene extends Phaser.Scene {
   }
 
   // shared cone/circle AoE with a fading slice flash — arc >= 2π means a ring
-  coneBlast(x, y, aim, arc, range, dmg, color) {
+  coneBlast(x, y, aim, arc, range, dmg, color, chain) {
     const g = this.add.graphics().setDepth(5);
     g.fillStyle(color, 0.20);
     g.slice(x, y, range, aim - arc / 2, aim + arc / 2);
@@ -1271,13 +1284,15 @@ class GameScene extends Phaser.Scene {
       return Math.abs(da) <= arc / 2 + halfWidth;
     };
     this.asteroids.getChildren().slice().forEach(a => { if (inside(a)) this.damageAsteroid(a, dmg); });
-    let struck = 0;
+    const hit = [];
     this.enemies.getChildren().slice().forEach(e => {
-      if (inside(e)) { this.damageEnemy(e, dmg); struck++; }
+      if (inside(e)) { this.damageEnemy(e, dmg); if (e.active) hit.push(e); }
     });
     // VAMPIRE reforge on a void weapon: the sweep drinks from what it cuts.
     // Capped per cast so a 360° evolved sweep through a rift can't full-heal.
-    if (struck) this.voidVampHeal(dmg, struck);
+    if (hit.length) this.voidVampHeal(dmg, hit.length);
+    // LIGHT WANDERER bonds everything it touches with chain lightning
+    if (chain && hit.length) this.chainLightning(hit);
   }
 
   // shared lifesteal for void armaments (cone sweeps and meteor strikes)
@@ -1285,6 +1300,89 @@ class GameScene extends Phaser.Scene {
     const mod = voidMod(this.run);
     if (!mod || !mod.steal) return;
     this.vampHeal(dmg * Math.min(hits, 3));
+  }
+
+  // ---------- temporary defense ----------
+  // Every transient armor source funnels through here so they stack cleanly
+  // and each expires on its own timer without clobbering the others.
+  grantTempDef(pct, ms, label) {
+    this.run.tempDef = (this.run.tempDef || 0) + pct;
+    if (label) this.popup(this.ship.x, this.ship.y - 52, label, '#4a9df8');
+    this.time.delayedCall(ms, () => {
+      this.run.tempDef = Math.max(0, (this.run.tempDef || 0) - pct);
+      this.updateHud();
+    });
+    this.updateHud();
+  }
+
+  // ---------- LIGHT WANDERER: chain lightning ----------
+  // Everything the sweep touches is bonded by an arc of yellow current, and
+  // stays SHOCKED while it lives. STORM CROWN reads that shocked set.
+  chainLightning(hitList) {
+    if (hitList.length < 1) return;
+    const g = this.add.graphics().setDepth(7);
+    g.lineStyle(2, 0xfff0a0, 0.9);
+    // link each struck foe to the next one within reach — a visible circuit
+    for (let i = 0; i < hitList.length; i++) {
+      const a = hitList[i];
+      a.shockedUntil = this.time.now + 3000;
+      const b = hitList[i + 1];
+      if (b && Phaser.Math.Distance.Between(a.x, a.y, b.x, b.y) <= LIGHT_CHAIN_RANGE) {
+        // a jagged two-segment arc reads as electricity, a straight line doesn't
+        const mx = (a.x + b.x) / 2 + Phaser.Math.Between(-14, 14);
+        const my = (a.y + b.y) / 2 + Phaser.Math.Between(-14, 14);
+        g.beginPath();
+        g.moveTo(a.x, a.y); g.lineTo(mx, my); g.lineTo(b.x, b.y);
+        g.strokePath();
+      }
+    }
+    this.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
+  }
+
+  // live count of shocked enemies — drives STORM CROWN
+  shockedCount() {
+    let n = 0;
+    this.enemies.getChildren().forEach(e => {
+      if (e.active && (e.shockedUntil || 0) > this.time.now) n++;
+    });
+    return n;
+  }
+
+  // ---------- SOVEREIGN OF STILLNESS: time stop ----------
+  castTimeStop() {
+    if (this.timeStopped || this.gameOver) return;
+    this.timeStopped = true;
+    this.cameras.main.flash(200, 160, 90, 240);
+    const banner = this.add.text(this.scale.width / 2, 90, 'TIME STOPPED', {
+      fontFamily: 'monospace', fontSize: '30px', color: '#a85cf0', fontStyle: 'bold'
+    }).setOrigin(0.5).setDepth(30);
+
+    // freeze everything on screen: store each body's velocity, zero it, and
+    // hand it back when the stop breaks
+    const frozen = [];
+    [this.enemies, this.asteroids, this.enemyBullets].forEach(grp => {
+      grp.getChildren().forEach(o => {
+        if (!o.active || !o.body) return;
+        frozen.push({ o, vx: o.body.velocity.x, vy: o.body.velocity.y, av: o.body.angularVelocity });
+        o.body.setVelocity(0, 0);
+        o.body.setAngularVelocity(0);
+        o.setTint(0x8899ff);
+      });
+    });
+
+    this.time.delayedCall(P_SPEAR_FREEZE, () => {
+      this.timeStopped = false;
+      banner.destroy();
+      frozen.forEach(f => {
+        if (!f.o.active || !f.o.body) return;
+        f.o.body.setVelocity(f.vx, f.vy);
+        f.o.body.setAngularVelocity(f.av);
+        if (f.o.isGuest) f.o.setTint(VOID_GUESTS[f.o.voidClass].tint);
+        else f.o.clearTint();
+      });
+      if (this.gameOver) return;
+      this.grantTempDef(P_SPEAR_DEF, P_SPEAR_DEF_MS, 'STILLNESS +' + P_SPEAR_DEF + '% DEF');
+    });
   }
 
   callMeteor(evolved) {
@@ -1349,6 +1447,11 @@ class GameScene extends Phaser.Scene {
         }
       });
       if (struck) this.voidVampHeal(dmg, struck);
+      // ASTRONOMIC JUDGEMENT: the impact site also takes an orbital strike,
+      // and every kill that strike lands hardens the hull for a few seconds
+      if (draftCount(this.run, 'p_meteor')) {
+        this.castOrbital(x, y, true);
+      }
       Sfx.explode();
     });
   }
@@ -2233,12 +2336,18 @@ class GameScene extends Phaser.Scene {
 
   // (tx, ty) = explicit strike point from touch targeting; keyboard [F]
   // omits them and strikes at the mouse cursor as before
-  castOrbital(tx, ty) {
-    const lv = skillLevel(this.run, 'orbital');
+  // `free` = called by ASTRONOMIC JUDGEMENT rather than by the [F] key: it
+  // ignores the skill requirement and the cooldown, since the meteor's own
+  // cadence is what gates it.
+  castOrbital(tx, ty, free) {
+    const lv = free ? Math.max(1, skillLevel(this.run, 'orbital'))
+                    : skillLevel(this.run, 'orbital');
     if (!lv || this.gameOver || this.paused) return;
     const now = this.time.now;
-    if (now < this.orbReadyAt) { Sfx.denied(); return; }
-    this.orbReadyAt = now + ORBITAL_CD * abilityHaste(this.run);
+    if (!free) {
+      if (now < this.orbReadyAt) { Sfx.denied(); return; }
+      this.orbReadyAt = now + ORBITAL_CD * abilityHaste(this.run);
+    }
 
     let x = tx, y = ty;
     if (x === undefined) {
@@ -2263,12 +2372,21 @@ class GameScene extends Phaser.Scene {
     Sfx.explode();
 
     // anything whose body clips the blast circle takes the hit, edge included
+    // count what the strike actually finished off — JUDGEMENT pays per kill
+    let killed = 0;
     this.enemies.getChildren().slice().forEach(e => {
-      if (e.active && Phaser.Math.Distance.Between(x, y, e.x, e.y) < radius + this.targetRadius(e)) this.damageEnemy(e, dmg);
+      if (e.active && Phaser.Math.Distance.Between(x, y, e.x, e.y) < radius + this.targetRadius(e)) {
+        this.damageEnemy(e, dmg);
+        if (!e.active) killed++;
+      }
     });
     this.asteroids.getChildren().slice().forEach(a => {
       if (a.active && Phaser.Math.Distance.Between(x, y, a.x, a.y) < radius + this.targetRadius(a)) this.damageAsteroid(a, dmg);
     });
+    if (killed && draftCount(this.run, 'p_meteor')) {
+      this.grantTempDef(P_METEOR_DEF * killed, P_METEOR_DEF_MS,
+        'JUDGEMENT +' + (P_METEOR_DEF * killed) + '% DEF');
+    }
   }
 
   // ---------- deployable ground turrets (Y menu) ----------
@@ -2786,8 +2904,16 @@ class GameScene extends Phaser.Scene {
     steer(this.petEnemyBullets, this.enemies);
     steer(this.petBullets, this.asteroids);
 
+    // frozen bullets stay frozen: the guidance pass below would otherwise
+    // re-accelerate every hostile round mid-stop
+    if (this.timeStopped) {
+      this.enemyBullets.getChildren().forEach(b => {
+        if (b.active && b.body) b.body.setVelocity(0, 0);
+      });
+    }
+
     // VERY HARD+: pirate fire is GUIDED — every hostile bullet curves at the ship
-    if ((this.run.difficulty || 0) >= BRUTAL_DIFF) {
+    if (!this.timeStopped && (this.run.difficulty || 0) >= BRUTAL_DIFF) {
       const turn = (this.run.difficulty || 0) >= 5 ? 5 : 3;
       this.enemyBullets.getChildren().forEach(b => {
         if (!b.active) return;
@@ -2868,6 +2994,10 @@ class GameScene extends Phaser.Scene {
     const armored = this.run.level > 10;
     this.enemies.getChildren().forEach(e => {
       if (!e.active) return;
+      // SOVEREIGN OF STILLNESS: while time is stopped the AI does not run at
+      // all. Zeroing velocities once was not enough — this loop re-drives
+      // every enemy each frame and simply overwrote the freeze.
+      if (this.timeStopped) { e.body.setVelocity(0, 0); return; }
       // radiation melt (ASTRONOMIC meteors): steady %max-hp ticks until the
       // 30% budget runs dry — pre-divided so targetMult can't inflate the cap
       if (e.radLeft > 0 && time > (e.nextRad || 0)) {
@@ -3078,6 +3208,28 @@ class GameScene extends Phaser.Scene {
           this.physics.velocityFromRotation(ang, 260, c.body.velocity);
         }
       });
+    }
+
+    // STORM CROWN: every enemy still carrying a charge feeds the wearer.
+    // Recomputed each tick rather than latched, so the bonus falls away the
+    // moment a shocked foe dies — killing your own batteries is the cost.
+    if (draftCount(this.run, 'p_light')) {
+      const shocked = this.shockedCount();
+      const wantDef = P_LIGHT_DEF * shocked;
+      if (wantDef !== (this.stormDef || 0)) {
+        this.run.tempDef = Math.max(0, (this.run.tempDef || 0) - (this.stormDef || 0) + wantDef);
+        this.stormDef = wantDef;
+        this.updateHud();
+      }
+      if (shocked && time > (this.nextStormHeal || 0)) {
+        this.nextStormHeal = time + 1000;
+        const max = shipStats(this.run).maxHp;
+        if (this.run.hp < max) {
+          this.run.hp = Math.min(max, this.run.hp + P_LIGHT_REGEN * shocked);
+          this.popup(this.ship.x, this.ship.y - 40, '+' + (P_LIGHT_REGEN * shocked), '#fff0a0');
+          this.updateHud();
+        }
+      }
     }
 
     // NANOBOTS draft + REGEN CORE skill: passive regen

@@ -412,6 +412,8 @@ function baseRun() {
     voidCredits: 0,            // Guests of the Void event currency
     voidWeapons: {},           // void bazaar armaments: key → level
     voidMod: null,             // reforge on the equipped void weapon
+    spearStacks: 0,            // VOID SPEAR: Guests slain this life
+    tempDef: 0,                // transient defense from void abilities
     hp: 100,
     difficulty: 0,             // ascension tier (VERY EASY → … → NIGHTMARE+)
     shipTier: 0,               // rarity tier of the hull
@@ -566,16 +568,48 @@ const DRAFTS = [
   { id: 'e_shield',   evoOf: 'd_shield',   name: 'AEGIS FIELD',      desc: 'EVOLVED · shield every 6s',        max: 1 },
   { id: 'e_vs_boss',  evoOf: 'd_vs_boss',  name: 'GODSLAYER',        desc: 'EVOLVED · +60% dmg to bosses',     max: 1 },
   { id: 'e_credits',  evoOf: 'd_credits',  name: 'MIDAS SCANNER',    desc: 'EVOLVED · +60% credits',           max: 1 },
-  { id: 'e_xp',       evoOf: 'd_xp',       name: 'NEURAL LINK',      desc: 'EVOLVED · +75% XP gain',           max: 1 }
+  { id: 'e_xp',       evoOf: 'd_xp',       name: 'NEURAL LINK',      desc: 'EVOLVED · +75% XP gain',           max: 1 },
+
+  // ---- PREMIUM CARDS ----
+  // One per void armament, offered only while that armament is equipped and
+  // only on a PREMIUM_CHANCE roll, so seeing one is an event. They are the
+  // capstone of a void build: each rewires how its weapon plays rather than
+  // adding a percentage to it.
+  { id: 'p_meteor', premium: true, reqVoid: 'meteor', max: 1,
+    name: 'ASTRONOMIC JUDGEMENT',
+    desc: 'PREMIUM · every meteor also calls an ORBITAL STRIKE · each strike kill: +5% defense for 5s' },
+  { id: 'p_spear', premium: true, reqVoid: 'spear', max: 1,
+    name: 'SOVEREIGN OF STILLNESS',
+    desc: 'PREMIUM · every 15s time STOPS for 5s · when it breaks: +50% defense briefly' },
+  { id: 'p_light', premium: true, reqVoid: 'light', max: 1,
+    name: 'STORM CROWN',
+    desc: 'PREMIUM · per shocked foe: 150 HP/s and +15% defense · lost when it dies' }
 ];
+
+// how often a premium card is even eligible to appear in a draft
+const PREMIUM_CHANCE = 0.18;
+
+// ---------- premium card tuning ----------
+const P_METEOR_DEF = 5;        // % defense per orbital-strike kill
+const P_METEOR_DEF_MS = 5000;
+const P_SPEAR_EVERY = 15000;   // time stop cadence
+const P_SPEAR_FREEZE = 5000;   // how long the world holds still
+const P_SPEAR_DEF = 50;        // % defense granted when the stop breaks
+const P_SPEAR_DEF_MS = 6000;
+const P_LIGHT_REGEN = 150;     // HP per second per shocked enemy
+const P_LIGHT_DEF = 15;        // % defense per shocked enemy
+// chain lightning between foes caught in a LIGHT WANDERER sweep
+const LIGHT_CHAIN_RANGE = 220;
 
 function draftById(id) {
   return DRAFTS.find(d => d.id === id);
 }
 
-// an evolution is offerable only once its base card is fully stacked
+// an evolution is offerable only once its base card is fully stacked;
+// a premium card needs its void armament equipped
 function draftAvailable(run, d) {
   if (draftCount(run, d.id) >= d.max) return false;
+  if (d.reqVoid && voidWeaponChosen(run) !== d.reqVoid) return false;
   if (!d.evoOf) return true;
   const base = draftById(d.evoOf);
   return !!base && draftCount(run, d.evoOf) >= base.max;
@@ -590,12 +624,16 @@ function draftXpNeeded(lv) {
 }
 
 function rollDraftCards(run, n) {
-  // evolutions are drawn FIRST when they're ready — an unlocked evolution
-  // that sat behind a shuffle for ten level-ups would never feel like a
-  // reward for maxing the card
-  const ready = DRAFTS.filter(d => d.evoOf && draftAvailable(run, d));
-  const rest = RNG.shuffle(DRAFTS.filter(d => !d.evoOf && draftAvailable(run, d)));
-  const pool = RNG.shuffle(ready).concat(rest);
+  // Premium cards roll their own rare gate first; when one lands it takes
+  // the front seat. Evolutions come next — an unlocked evolution that sat
+  // behind a shuffle for ten level-ups would never feel like a reward for
+  // maxing the card. Everything else shuffles in behind them.
+  const premium = RNG.rand() < PREMIUM_CHANCE
+    ? RNG.shuffle(DRAFTS.filter(d => d.premium && draftAvailable(run, d))).slice(0, 1)
+    : [];
+  const ready = RNG.shuffle(DRAFTS.filter(d => d.evoOf && draftAvailable(run, d)));
+  const rest = RNG.shuffle(DRAFTS.filter(d => !d.evoOf && !d.premium && draftAvailable(run, d)));
+  const pool = premium.concat(ready, rest);
   return pool.slice(0, Math.min(n, pool.length));
 }
 
@@ -720,7 +758,8 @@ function voidAscendDmgMult(run) {
 // can't collapse to a zero-length cooldown deep into a run
 function voidAscendCd(run, cd) {
   const mod = voidMod(run);
-  const base = cd * ((mod && mod.rate) || 1);       // RAPID shortens, HEAVY lengthens
+  const base = cd * ((mod && mod.rate) || 1)        // RAPID shortens, HEAVY lengthens
+    * spearRateMult(run);                           // void-mob kill stacks
   return Math.max(cd * 0.15, base / Math.pow(1 + VOID_ASCEND_RATE, voidAscendFloors(run)));
 }
 
@@ -882,9 +921,32 @@ function damageMult(run, weaponType) {
 }
 
 // chest DEF capped at 60, ARMOR PLATING skill adds +3%/lv on top (total cap 75)
+// Permanent defense caps at 75. Temporary sources — the SPEAR's void-mob
+// stacks, orbital-kill charges, time-stop afterglow, storm bonds — ride on
+// top of that in run.tempDef and push the ceiling to 90, so a moment of
+// perfect play can spike your armor without making it a permanent state.
+const DEFENSE_HARD_CAP = 90;
+
 function defensePct(run) {
-  return Math.min(75,
+  const permanent = Math.min(75,
     Math.min(run.defense || 0, 60) + 3 * skillLevel(run, 'armor'));
+  return Math.min(DEFENSE_HARD_CAP, permanent + (run.tempDef || 0));
+}
+
+// ---------- void mastery stacks (VOID SPEAR) ----------
+// Every Guest the spear puts down makes its wielder harder to kill and
+// faster on the trigger. Stacks last the life, not the run.
+const SPEAR_STACK_DEF = 3.5;
+const SPEAR_STACK_RATE = 0.04;
+
+function spearStacks(run) {
+  return voidWeaponChosen(run) === 'spear' ? (run.spearStacks || 0) : 0;
+}
+
+// fire-rate multiplier from spear stacks (lower = faster), floored so it
+// can never reach a zero-length cooldown
+function spearRateMult(run) {
+  return Math.max(0.25, 1 - SPEAR_STACK_RATE * spearStacks(run));
 }
 
 // PHASE SHIFT draft: flat % chance to negate an incoming enemy hit entirely
