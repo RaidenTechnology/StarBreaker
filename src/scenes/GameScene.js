@@ -156,17 +156,29 @@ class GameScene extends Phaser.Scene {
       }
     });
 
-    // pirates appear from level 2, count scales with level
+    // Pirates appear from level 2. The old cap was min(1 + level*0.7, 8), which
+    // stops rising at level 10 — so floor 29 fielded exactly as many pirates as
+    // floor 10, on the same fixed 3.6s tick, regardless of difficulty. Against
+    // a late build (whose damage never stops scaling) that is no pressure at
+    // all, and it is a large part of why a run can be finished untouched.
+    // Count and cadence both keep scaling now, and difficulty finally counts.
     this.time.addEvent({
       delay: 3600, loop: true,
       callback: () => {
         if (this.gameOver || infernal || this.run.level < 2) return;
-        const cap = Math.min(1 + Math.floor(this.run.level * 0.7), 8)
+        const d = this.run.difficulty || 0;
+        const cap = enemyCap(this.run)
           + SECTORS[this.run.sector || 'safe'].cap
           + (this.run.floorEvent === 'horde' ? 4 : 0);
         const active = this.enemies.countActive(true);
         if (active < cap) this.spawnEnemy();
         if (active < cap - 3) this.spawnEnemy();   // catch up fast at high levels
+        // deep floors on the harsher tiers get extra bodies per tick, so the
+        // wave actually refills between clears instead of trickling. Gated the
+        // same way the cap is — early floors and the gentle tiers are untouched.
+        const extra = (this.run.level >= 12 && d >= VOID_ASCEND_FROM)
+          ? Math.min(3, Math.floor(this.run.level / 12) + Math.max(0, d - 3)) : 0;
+        for (let i = 0; i < extra; i++) if (this.enemies.countActive(true) < cap) this.spawnEnemy();
       }
     });
 
@@ -823,14 +835,17 @@ class GameScene extends Phaser.Scene {
     const run = this.run;
     const shipMult = shipStats(run).dmgMult;
     const multishot = hasSkill(run, 'multishot');
-    // TRIPLE TRIGGER: firing all slots at once costs 25% fire rate per slot
-    const msRate = multishot ? 1 / 0.75 : 1;
+    const msRate = multishotRateMult(run);
+    // this estimate anchors enemy HP, so it has to model the same penalties the
+    // trigger actually pays — otherwise HOMING would quietly halve your real
+    // damage while enemies were still scaled to your unpenalised output
+    const homing = homingDmgMult(run);
     let dps = 0;
     run.weapons.forEach((w, idx) => {
       if (!multishot && idx !== run.active) return;
       const ws = weaponStats(w);
       dps += ws.damage * ws.count * (1000 / (ws.fireRate * msRate * specRateMult(run)))
-        * shipMult * damageMult(run, w.type);
+        * shipMult * damageMult(run, w.type) * homing;
     });
     return Math.max(10, dps + this.estimateVoidDps());
   }
@@ -2334,7 +2349,7 @@ class GameScene extends Phaser.Scene {
     // OWN cooldown — a shotgun never inherits the SMG's fire rate. The
     // trade-off for firing all three at once: each shoots 25% slower.
     const multishot = hasSkill(this.run, 'multishot');
-    const msRate = multishot ? 1 / 0.75 : 1;
+    const msRate = multishotRateMult(this.run);
     const rateBoost = (1 + 0.10 * draftCount(this.run, 'd_rate'))  // RAPID CYCLER
       * (1 + 0.05 * skillLevel(this.run, 'atk_speed'))             // ATTACK SPEED skill
       * armourRateMult(this.run)                                   // LIGHT reforge
@@ -2351,7 +2366,7 @@ class GameScene extends Phaser.Scene {
       this.lastShots[idx] = time + (ws.fireRate * msRate) / rateBoost;
       anyFired = true;
       if (idx === this.run.active) activeFired = true;
-      const dmgMult = shipMult * damageMult(this.run, wpn.type);
+      const dmgMult = shipMult * damageMult(this.run, wpn.type) * homingDmgMult(this.run);
       for (let i = 0; i < ws.count; i++) {
         const off = (i - (ws.count - 1) / 2) * ws.spread + Phaser.Math.FloatBetween(-0.02, 0.02);
         this.spawnBullet(ws, wpn.type, this.aim + off, ws.damage * dmgMult);
@@ -2365,8 +2380,11 @@ class GameScene extends Phaser.Scene {
       const side = draftCount(this.run, 'd_side') + 2 * draftCount(this.run, 'e_side');
       for (let s = 0; s < side; s++) {
         const ang = this.aim + (s % 2 === 0 ? 0.6 : -0.6);
+        // side shots are weapon fire too — they must pay the HOMING tax, or
+        // stacking SIDE CANNON would be a way to buy the damage back
         this.spawnBullet(st, active.type, ang,
-          st.damage * shipMult * damageMult(this.run, active.type) * 0.6);
+          st.damage * shipMult * damageMult(this.run, active.type)
+            * homingDmgMult(this.run) * 0.6);
       }
     }
     if (anyFired) Sfx.shoot();

@@ -70,10 +70,10 @@ const SKILLS = [
   // tier 8
   { id: 'rarity_unique', tier: 8, col: -1, name: 'UNIQUE TECH',     desc: 'unlocks UNIQUE items',        reqBroken: 700, cost: 100000, req: 'rarity_mythic' },
   { id: 'armor',         tier: 8, col: 0,  name: 'ARMOR PLATING',   desc: '+3% damage reduction / lv',   reqBroken: 720, costs: [8000, 16000, 32000, 64000, 120000] },
-  { id: 'homing',        tier: 8, col: 1,  name: 'HOMING ROUNDS',   desc: 'bullets track enemies',       reqBroken: 750, cost: 100000, req: 'overdrive' },
+  { id: 'homing',        tier: 8, col: 1,  name: 'HOMING ROUNDS',   desc: 'bullets track enemies · -75% weapon damage', reqBroken: 750, cost: 100000, req: 'overdrive' },
   // tier 9
   { id: 'vitality',      tier: 9, col: -1, name: 'VITALITY',        desc: '+25 max HP / lv',             reqBroken: 820, costs: [10000, 20000, 40000, 80000, 150000], req: 'armor' },
-  { id: 'multishot',     tier: 9, col: 0,  name: 'TRIPLE TRIGGER',  desc: 'fire ALL weapon slots at once', reqBroken: 900, cost: 150000, req: 'overdrive' },
+  { id: 'multishot',     tier: 9, col: 0,  name: 'TRIPLE TRIGGER',  desc: 'fire ALL weapon slots at once · -60% fire rate', reqBroken: 900, cost: 150000, req: 'overdrive' },
   { id: 'regen_core',    tier: 9, col: 1,  name: 'REGEN CORE',      desc: '+1 HP / 4s per lv (passive)', reqBroken: 850, costs: [20000, 50000, 100000], req: 'armor' },
   // tier 10 — new actives + turret mastery
   { id: 'shockwave',     tier: 10, col: -1, name: 'SHOCKWAVE',      desc: '[Q] blast + knockback all',   reqBroken: 1000, costs: [30000, 70000, 140000], req: 'vitality' },
@@ -427,6 +427,41 @@ function turretAmp(run) {
 
 // active-skill tuning (per skill level 1..3)
 const SHOCKWAVE_CD = 60000;
+// The two perks that broke the tree. Both were pure upside: TRIPLE TRIGGER
+// tripled your output for a token 25% rate cost, and HOMING ROUNDS removed
+// aiming entirely for nothing at all. Together they are most of why a run can
+// be finished without touching the keyboard. Neither is removed — each now
+// buys its power with the stat it makes irrelevant: firing every slot at once
+// costs cadence, and never having to aim costs damage.
+const MULTISHOT_RATE_PENALTY = 0.60;   // -60% fire rate while TRIPLE TRIGGER is on
+const HOMING_DMG_PENALTY = 0.75;       // -75% weapon damage while HOMING is on
+
+function multishotRateMult(run) {
+  return hasSkill(run, 'multishot') ? 1 / (1 - MULTISHOT_RATE_PENALTY) : 1;
+}
+
+// weapon-damage multiplier from HOMING. Deliberately weapon-only: abilities,
+// turrets, pets and void armaments are untouched, so giving up aim costs the
+// trigger build specifically rather than nerfing everything you own.
+function homingDmgMult(run) {
+  return hasSkill(run, 'homing') ? 1 - HOMING_DMG_PENALTY : 1;
+}
+
+// How many pirates may be alive at once. The ceiling still exists — an
+// unbounded swarm would just be a framerate problem — but it now rises with
+// the floor AND the difficulty instead of flattening at 8 from level 10 on.
+// NIGHTMARE floor 29 goes from 8 to 26.
+// Per-floor growth is gated on HARD+ on purpose: the AFK problem was reported
+// at NIGHTMARE 29, and VERY EASY / EASY / NORMAL are meant to stay gentle
+// (the same reason those tiers hold their boss back to floor 16). Below HARD
+// the ceiling is exactly what it always was.
+function enemyCap(run) {
+  const d = run.difficulty || 0;
+  const byFloor = 1 + Math.floor((run.level || 1) * 0.7);
+  const deep = d >= VOID_ASCEND_FROM ? Math.floor((run.level || 1) / 4) : 0;
+  return Math.min(byFloor, 8 + 2 * Math.max(0, d - 2) + deep);
+}
+
 const ORBITAL_CD = 90000;
 // most orbital impact marks allowed on screen at once (JUDGEMENT fires one
 // per meteor, so without a ceiling they stack until the playfield is unreadable)
