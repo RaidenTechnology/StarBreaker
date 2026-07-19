@@ -834,19 +834,29 @@ class GameScene extends Phaser.Scene {
   estimateDps() {
     const run = this.run;
     const shipMult = shipStats(run).dmgMult;
-    const multishot = hasSkill(run, 'multishot');
-    const msRate = multishotRateMult(run);
-    // this estimate anchors enemy HP, so it has to model the same penalties the
-    // trigger actually pays — otherwise HOMING would quietly halve your real
-    // damage while enemies were still scaled to your unpenalised output
-    const homing = homingDmgMult(run);
+    // This figure anchors enemy HP (hp = min(raw, dps * 2)), which makes it a
+    // FEEDBACK LOOP. Anything folded in here scales enemy HP by the same
+    // factor, so time-to-kill never moves.
+    //
+    // Two consequences, both learned the hard way:
+    //  - Folding in a perk PENALTY cancels it exactly. The HOMING tax was
+    //    added here for "consistency" and -75% damage against -75% enemy HP
+    //    is -0%, which is why the nerf felt like nothing.
+    //  - Folding in a perk BENEFIT punishes it. Counting all three barrels
+    //    for TRIPLE TRIGGER tripled enemy HP while the rate penalty meant you
+    //    only delivered ~1.4x, making the perk strictly worse than skipping it.
+    //
+    // So the anchor measures ONE thing: the active gun's unpenalised output.
+    // Enemy HP is scaled to the weapon you carry; the perks then decide how
+    // much you actually land, and both a benefit and a cost show up honestly
+    // in the fight length.
+    const active = run.weapons[run.active];
     let dps = 0;
-    run.weapons.forEach((w, idx) => {
-      if (!multishot && idx !== run.active) return;
-      const ws = weaponStats(w);
-      dps += ws.damage * ws.count * (1000 / (ws.fireRate * msRate * specRateMult(run)))
-        * shipMult * damageMult(run, w.type) * homing;
-    });
+    if (active) {
+      const ws = weaponStats(active);
+      dps = ws.damage * ws.count * (1000 / (ws.fireRate * specRateMult(run)))
+        * shipMult * damageMult(run, active.type);
+    }
     return Math.max(10, dps + this.estimateVoidDps());
   }
 
