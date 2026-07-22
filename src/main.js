@@ -159,3 +159,8 @@ document.addEventListener('fullscreenchange', () => {
 // stranded it — clicking is the player's instinct, so make that work.
 window.addEventListener('pointerdown', refocusInput, true);
 window.addEventListener('keydown', refocusInput, true);
+
+// Audio unlock lived only on the Menu buttons, so any path that skips the
+// menu (?testinf and future debug entries) ran the whole game stone silent.
+// The first pointer anywhere is a valid unlock gesture — take it, once.
+window.addEventListener('pointerdown', () => Sfx.unlock(), { once: true });

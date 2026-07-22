@@ -1499,6 +1499,7 @@ class GameScene extends Phaser.Scene {
 
   // VOID SPEAR → VOID SOVEREIGN: cone slash toward the cursor
   castVoidSpear(aim) {
+     Sfx.voidSpear();
     const s = VOID_WEAPONS.spear;
     const evolved = voidWpnPower(voidWpnLevel(this.run, 'spear')) >= VOID_EVO_POWER;
     const arc = (evolved ? s.evoArc : s.arc) * Math.PI / 180;
@@ -1514,6 +1515,7 @@ class GameScene extends Phaser.Scene {
   // LIGHT WANDERER → LIGHT MONARCH: staggered light waves; the evolved form
   // turns every 5th volley into a full 360° ring
   castVoidLight(aim) {
+     Sfx.voidLight();
     const s = VOID_WEAPONS.light;
     const evolved = voidWpnPower(voidWpnLevel(this.run, 'light')) >= VOID_EVO_POWER;
     this.lightVolleys = (this.lightVolleys || 0) + 1;
@@ -1924,8 +1926,10 @@ class GameScene extends Phaser.Scene {
     const rock = this.add.image(x - 260, y - 340, 'asteroid')
       .setTint(0xff8830).setScale(evolved ? 1.1 : 0.8).setDepth(8);
     this.tweens.add({ targets: rock, x, y, angle: 260, duration: fall, ease: 'Quad.easeIn' });
+    Sfx.voidMeteorFall();
 
     this.time.delayedCall(fall, () => {
+      Sfx.voidMeteorImpact();
       zone.destroy(); fill.destroy(); rock.destroy();
       if (this.gameOver) return;
       this.explode(x, y, 24, [0xff8830, 0xa85cf0, 0xf5c542]);

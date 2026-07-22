@@ -116,6 +116,36 @@ const Sfx = {
     playBar();
     this._musicTimer = setInterval(playBar, 2400);
   },
+  _voidGate: {},
+    _gate(key, ms) {
+  const t = Date.now();
+    if (this._voidGate[key] && t - this._voidGate[key] < ms) return false;
+    this._voidGate[key] = t;
+    return true;
+},
+  voidSpear() {
+  if (!this.sfxOn || !this._gate('spear', 140)) return;
+  this._osc(220, 0.12, 'sawtooth', 0.07, 50);   // yırtılma atağı
+  this._osc(65, 0.38, 'square', 0.07, 26);      // boğuk gövde
+  this._osc(32, 0.55, 'sine', 0.10, 16);        // mezar uğultusu
+},
+voidLight() {
+  if (!this.sfxOn || !this._gate('light', 120)) return;
+  this._osc(523.25, 0.12, 'triangle', 0.06);    // C5 — kutsama tabanı
+  this._osc(659.25, 0.12, 'triangle', 0.05);    // E5 — akor dolgusu
+  setTimeout(() => this._osc(783.99, 0.14, 'triangle', 0.05, 1567.98), 70); // G5→G6 yüksel
+  setTimeout(() => this._osc(1200, 0.05, 'square', 0.035, 2400), 40);       // elektrik çıtırtısı
+  setTimeout(() => this._osc(1600, 0.04, 'square', 0.03, 800), 110);        // ikinci kıvılcım
+},
+voidMeteorFall() {
+  if (!this.sfxOn || !this._gate('meteorF', 200)) return;
+  this._osc(900, 0.45, 'sawtooth', 0.05, 90);   // gökten iniş ıslığı
+},
+voidMeteorImpact() {
+  if (!this.sfxOn || !this._gate('meteorI', 150)) return;
+  this._osc(55, 0.5, 'sine', 0.22, 22);         // yer sarsıntısı — derin bom
+  this._osc(140, 0.25, 'sawtooth', 0.16, 35);   // çarpma kırılması
+},
 
   stopMusic() {
     if (this._musicTimer) {
@@ -126,3 +156,4 @@ const Sfx = {
 };
 
 Sfx.loadSettings();
+  

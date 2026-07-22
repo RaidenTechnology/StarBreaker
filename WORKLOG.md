@@ -30,6 +30,17 @@ stardance.hackclub.com captures them — no devlog, no hours).
 - v1.2 devlog drafted (dist/devlog-v1.2-stardance-4k.txt) — blocked until
   15+ min of new Hackatime time accrues; post with dist/v1.2/*.png shots.
 
+## 2026-07-21 (evening) — The void finally has a voice (v1.2.1)
+- Distinct sounds for all three void weapons, hand-written in the Sfx synth:
+  SPEAR "void tear" (saw rip + hollow square + grave-sub), LIGHT "electric
+  blessing" (triad + spark crackles), ASTRONOMIC whistle-on-launch +
+  quake-on-impact (split so it syncs with the variable fall time).
+- Per-sound spam gate (min 120-200ms between repeats of the same sound).
+- Bug found on the way: audio unlock only lived on the Menu buttons, so
+  ?testinf (which skips the menu) ran the entire game silent — music included.
+  Fixed with a one-shot pointerdown unlock in main.js.
+- Cache bump v=98, rebuilt dist/star-breaker.zip (27 files).
+
 ## Next
 - [ ] 15+ min hands-on coding → post v1.2 devlog.
 - [ ] Update Stardance AI declaration with v1.2 event + sprite lines.
