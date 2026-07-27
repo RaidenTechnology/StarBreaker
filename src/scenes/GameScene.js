@@ -2787,6 +2787,20 @@ class GameScene extends Phaser.Scene {
       anyFired = true;
       if (idx === this.run.active) activeFired = true;
       const dmgMult = shipMult * damageMult(this.run, wpn.type) * homingDmgMult(this.run);
+      // Tanımı RaidenScript'te olan silahlar yelpazelerini kendileri kurar.
+      // Betik sadece AÇI söyler; mermiyi yine motor üretir. Betik yüklenmediyse
+      // ya da hata verirse aşağıdaki normal yola düşülür — oyun bozulmaz.
+      const rsw = WEAPON_TYPES[wpn.type];
+      if (rsw && rsw.rs && window.RSWeapon && window.RSWeapon.ready) {
+        try {
+          window.RSWeapon.fire(this.aim, (ang) =>
+            this.spawnBullet(ws, wpn.type, ang + Phaser.Math.FloatBetween(-0.02, 0.02),
+                             ws.damage * dmgMult));
+          return;
+        } catch (e) {
+          console.warn('RaidenScript ates hatasi, motor yoluna dusuluyor: ' + e.message);
+        }
+      }
       for (let i = 0; i < ws.count; i++) {
         const off = (i - (ws.count - 1) / 2) * ws.spread + Phaser.Math.FloatBetween(-0.02, 0.02);
         this.spawnBullet(ws, wpn.type, this.aim + off, ws.damage * dmgMult);

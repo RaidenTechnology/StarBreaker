@@ -1,0 +1,35 @@
+# STAR BREAKER — PLASMA LANCE
+#
+# Bu silahın tanımı oyunun kodunda DEĞİL. Motor JavaScript kalıyor; burası
+# içerik katmanı. Sayıları değiştirip oyunu yeniden derlemeden dengeyi
+# oynatabilirsin — RaidenScript'in var oluş sebebi bu.
+
+include game            # host'un sağladığı bağlayıcı: derleme anında çözülür
+
+# --- temel istatistikler ---
+# Motor bunları açılışta bir kez okur ve WEAPON_TYPES tablosuna yazar.
+# Oradan sonrası oyunun kendi işi: nadirlik çarpanı, seviye, reforge, evrim.
+
+fn hasar():        return 7
+fn atesHizi():     return 460      # ms — iki atış arası
+fn mermiHizi():    return 820
+fn mermiSayisi():  return 3
+fn sacilma():      return 0.16     # radyan — saçılma açısı
+fn fiyat():        return 210
+
+# --- ateş davranışı ---
+# Motor her atışta bunu çağırır; mermileri biz üretiriz. Yelpaze simetrik
+# olsun diye ofset ortadan hesaplanıyor: 3 mermide -0.16, 0, +0.16.
+#
+# Buradaki 'game.mermiUret' host'a giden bir çağrı — JS tarafında Phaser'ın
+# spawnBullet'ına bağlı.
+
+fn ates(aci):
+    n = mermiSayisi()
+    yayilim = sacilma()
+    orta = (n - 1) / 2
+    i = 0
+    while i < n:
+        game.mermiUret(aci + (i - orta) * yayilim)
+        i = i + 1
+    return n
