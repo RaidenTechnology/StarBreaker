@@ -1,10 +1,10 @@
-# STAR BREAKER
+# StarBreaker
 
 **Space mining roguelite — break asteroids, earn credits, climb from METEOROID to STAR, then break the star itself.**
 
 ▶ **[Play it in your browser (desktop & mobile)](https://raidentechnology.itch.io/starbreaker)**
 
-![STAR BREAKER cover](media/cover.png)
+![StarBreaker cover](media/cover.png)
 
 Built with Phaser 3, plain JavaScript, **zero asset files** — every texture, sound
 effect, and music track is generated procedurally in code (canvas-drawn sprites +

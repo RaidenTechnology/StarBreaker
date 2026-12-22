@@ -11,7 +11,7 @@ stardance.hackclub.com captures them — no devlog, no hours).
 
 ## 2026-07-17 — LAUNCH (v1.1)
 - Published on itch.io: https://raidentechnology.itch.io/starbreaker
-- Open-sourced (MIT): https://github.com/RaidenTechnology/star-breaker
+- Open-sourced (MIT): https://github.com/RaidenTechnology/StarBreaker
 - Mobile support, fullscreen/ESC polish, cover + screenshots.
 
 ## 2026-07-19 — v1.2 "The Second Half"
