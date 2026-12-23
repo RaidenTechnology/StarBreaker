@@ -20,7 +20,7 @@ step. Open `index.html` behind any static server and play.
 
 - 4 weapon types in 7 rarity tiers (common to unique), with synthesis, reforge mods,
   usage mastery and LV10 weapon evolutions (railgun + homing makes a SEEKER LANCE)
-- A 26-node skill tree in three stages, with active abilities on SPACE / Q / F
+- A 46-node skill tree in four stages, with active abilities on SPACE / Q / F
 - Roguelite runs with kill-XP draft cards, risk sectors, floor events, bounties and
   collections. Death costs 50% of your scrap but nothing permanent
 - Bosses with phased energy shields every 4th floor, the SINGULARITY GUARDIAN
