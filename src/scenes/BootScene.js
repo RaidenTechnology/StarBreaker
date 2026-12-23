@@ -1,5 +1,5 @@
 // BootScene — loads assets and generates textures in code.
-// All art is procedural/hand-coded = our own work (jam-safe, no AI assets).
+// Textures are drawn in code, except the two AI-generated void sprites loaded below.
 
 class BootScene extends Phaser.Scene {
   constructor() {
